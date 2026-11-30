@@ -273,9 +273,10 @@ weaken it.
 - **The catalog is untrusted metadata.** It cannot execute, start a server,
   change trust, grant approval or read a secret. It asks the system that owns an
   item, which applies its own checks (ADR 0018). **Enforced (Phase 8).**
-- **Installation executes code.** The app installs nothing: no package managers,
-  downloads or URLs. An agent that is not installed is shown as such.
-  **Enforced (Phase 8).**
+- **Installation executes code.** The catalog installs nothing: no package
+  managers, downloads or URLs. An agent that is not installed is shown as such.
+  Add-ons install with Homebrew, only after the user agreed to the exact command
+  (ADR 0019). **Enforced (Phase 8).**
 - **Supply chain of a future remote catalog:** typosquatting, compromised
   packages with install scripts, a compromised index. **Future:** signed metadata
   verified against keys the user trusts, pinned versions and checksums,
