@@ -8,6 +8,9 @@ name: Release
 # HOMEBREW_TAP_TOKEN secret (a fine-grained token with Contents: read and write
 # on homebrew-tap only). Without it the release is still published, and the
 # formula is printed in the log to commit by hand.
+#
+# The job can be re-run, for example after the tap update failed: a release
+# already published is kept as it is, and the formula takes its checksum.
 
 on:
   push:
@@ -40,20 +43,50 @@ jobs:
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
-      - run: cargo test -p x8ai --locked
-
-      - name: Build the universal binary
-        run: scripts/release/build-x8ai.sh
-
-      - name: Publish the release
+      - name: Whether this release is already published
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
-            "target/x8ai-release/x8ai-$VERSION-macos.tar.gz" \
-            "target/x8ai-release/x8ai-$VERSION-macos.tar.gz.sha256" \
-            --title "x8ai $VERSION" \
-            --notes "Install with Homebrew: \`brew install ${{ github.repository_owner }}/tap/x8ai\`, then run \`x8ai\`."
+          assets="$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name' 2>/dev/null || true)"
+          if grep -qx "x8ai-$VERSION-macos.tar.gz" <<<"$assets" \
+            && grep -qx "x8ai-$VERSION-macos.tar.gz.sha256" <<<"$assets"; then
+            echo "Already published: it is kept as it is."
+            echo "PUBLISHED=1" >> "$GITHUB_ENV"
+          fi
+
+      - if: env.PUBLISHED != '1'
+        run: cargo test -p x8ai --locked
+
+      - name: Build the universal binary
+        if: env.PUBLISHED != '1'
+        run: scripts/release/build-x8ai.sh
+
+      - name: Publish the release
+        if: env.PUBLISHED != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=(
+            "target/x8ai-release/x8ai-$VERSION-macos.tar.gz"
+            "target/x8ai-release/x8ai-$VERSION-macos.tar.gz.sha256"
+          )
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            # Made by a run that stopped before its files were up.
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${files[@]}" \
+              --title "x8ai $VERSION" \
+              --notes "Install with Homebrew: \`brew install ${{ github.repository_owner }}/tap/x8ai\`, then run \`x8ai\`."
+          fi
+
+      - name: The published checksum
+        if: env.PUBLISHED == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p target/x8ai-release
+          gh release download "$GITHUB_REF_NAME" --pattern "x8ai-$VERSION-macos.tar.gz.sha256" \
+            --dir target/x8ai-release --clobber
 
       - name: The Homebrew formula
         run: |
@@ -71,5 +104,9 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add Formula/x8ai.rb
-          git commit -m "x8ai $VERSION"
-          git push
+          if git diff --cached --quiet; then
+            echo "The tap already has this formula."
+          else
+            git commit -m "x8ai $VERSION"
+            git push
+          fi
