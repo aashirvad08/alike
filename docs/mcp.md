@@ -56,7 +56,9 @@ configured.
 ```
 
 - **id**: made natively from the name when the server is added (`github`,
-  `github-2`), stable afterwards. Approvals, secrets and sessions refer to it.
+  `github-2`), stable afterwards. Approvals, secrets and sessions refer to it, so
+  a removed server's id is never given to another one: the file remembers the
+  last 1,024 removed ids (`retired`).
 - **transport**: one of:
   - `stdio`: a `command` and its `args`. The command is an absolute path or a
     program name looked up on the user's login `PATH`. The arguments are a list,
@@ -228,8 +230,8 @@ same rules as provider keys (ADR 0014, docs/models.md):
 - a value is read natively only to start the server, and placed only in that
   server's environment: never the agent's, never a file. It is kept in the
   app's memory after the first read, until the app quits or the value is
-  replaced or removed, so macOS asks for the Keychain password at most once per
-  app run;
+  replaced or removed, in the app or in `x8ai`, so macOS asks for the Keychain
+  password at most once per app run;
 - removing a server, or removing a secret variable from it, deletes the saved
   value.
 

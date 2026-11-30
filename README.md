@@ -357,7 +357,7 @@ you first.
 | --- | --- |
 | Recent and trusted folders, approvals, providers, MCP servers, skills, spaces and their add-ons (no secrets) | `~/Library/Application Support/com.x8ai.workspace/` |
 | Each space's shell setup for its add-ons, rewritten for every new shell, and the stand-ins of programs turned off in it | `~/Library/Application Support/com.x8ai.workspace/spaces/<id>/zsh/` and `…/spaces/<id>/off/` |
-| LazyVim, when added | `~/.config/x8ai-lazyvim/` (your `~/.config/nvim` is untouched) |
+| LazyVim, when added | `~/.config/x8ai-lazyvim/`, or `$XDG_CONFIG_HOME/x8ai-lazyvim/` if you set it (your `nvim` configuration is untouched) |
 | API keys and MCP secrets | macOS Keychain, under `com.x8ai.workspace.providers` and `com.x8ai.workspace.mcp` |
 | Agent worktrees | `~/.x8ai/worktrees/` |
 | The background x8ai: its socket, lock, process id and log (yours alone) | `~/.x8ai/server/` |

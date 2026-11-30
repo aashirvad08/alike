@@ -104,7 +104,8 @@ found.
   session using that provider starts, and only to place it in that agent's
   environment. Approving and creating the session only check that one is saved,
   which reads nothing. The key is kept in the app's memory after the first read,
-  until the app quits or the key is replaced or removed in Models: macOS may ask
+  until the app quits or the key is replaced or removed, in the app or in
+  `x8ai`: macOS may ask
   for the Keychain password on a read (always for a build it does not recognize,
   such as an unsigned one that was rebuilt), so it asks at most once per app
   run. No command returns a key; `provider_list` reports only

@@ -29,7 +29,8 @@ The two mature candidates were Monaco (VS Code's editor) and CodeMirror 6.
   separate chunk, loaded the first time a file of that type is shown. Files over
   2 MB open as plain text to stay responsive.
 - **Line endings are kept.** A file whose first line break is CRLF is edited and
-  saved with CRLF.
+  saved with CRLF. A tab read again after the file changed on disk takes the
+  line endings the file has now.
 - **The theme uses CSS variables,** so it follows the system light and dark
   appearance.
 
