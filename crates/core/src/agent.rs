@@ -281,6 +281,9 @@ pub struct AgentChanges {
     pub commits: u32,
     /// Some changes are not committed; removing the worktree would lose them.
     pub uncommitted: bool,
+    /// Submodules are checked out: removing the worktree loses commits made in
+    /// them.
+    pub submodules: bool,
     pub files: Vec<AgentChangedFile>,
     /// A unified diff of everything, committed or not, new files included.
     pub diff: String,

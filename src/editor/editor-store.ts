@@ -61,6 +61,8 @@ type EditorNative = Pick<WorkspaceApi, "readFile" | "writeFile" | "fileVersion">
 export class EditorStore extends Store<EditorSnapshot> {
   readonly #native: EditorNative;
   readonly #documents = new Map<string, Document>();
+  /** Saves under way, by path. */
+  readonly #saves = new Map<string, Promise<void>>();
   readonly #opening = new Map<string, Promise<void>>();
 
   constructor(native: EditorNative) {
@@ -162,6 +164,26 @@ export class EditorStore extends Store<EditorSnapshot> {
    * a `conflict` error and writes nothing.
    */
   async save(path: string, { overwrite = false } = {}): Promise<void> {
+    // One at a time: a second one, checked against the version before the
+    // first, would report a conflict with it. What went wrong with the first is
+    // said by whoever asked for it.
+    for (let before = this.#saves.get(path); before; before = this.#saves.get(path)) {
+      const saved = await before.then(
+        () => true,
+        () => false,
+      );
+      if (!saved && !overwrite) return;
+    }
+    const saving = this.#save(path, overwrite);
+    this.#saves.set(path, saving);
+    try {
+      await saving;
+    } finally {
+      if (this.#saves.get(path) === saving) this.#saves.delete(path);
+    }
+  }
+
+  async #save(path: string, overwrite: boolean): Promise<void> {
     const document = this.#documents.get(path);
     if (!document || this.#tab(path)?.readOnly) return;
     const text = document.state.doc;
@@ -181,12 +203,19 @@ export class EditorStore extends Store<EditorSnapshot> {
     }
   }
 
-  /** Replaces the tab's text with the file on disk, discarding unsaved edits. */
-  async reload(path: string): Promise<void> {
+  /**
+   * Replaces the tab's text with the file on disk, discarding unsaved edits;
+   * with `keepEdits`, a tab edited while the file was read is only marked.
+   */
+  async reload(path: string, { keepEdits = false } = {}): Promise<void> {
     if (this.#tab(path)?.readOnly) return;
     const content = await this.#native.readFile(path);
     const document = this.#documents.get(path);
     if (!document) return;
+    if (keepEdits && this.#tab(path)?.dirty) {
+      this.#patch(path, { disk: "changed" });
+      return;
+    }
     // A transaction rather than a fresh state, so the reload itself can be undone.
     const state = document.state.update({
       changes: { from: 0, to: document.state.doc.length, insert: content.text },
@@ -264,7 +293,7 @@ export class EditorStore extends Store<EditorSnapshot> {
     } else if (version === document.version) {
       this.#patch(path, { disk: "synced" });
     } else if (!tab.dirty) {
-      await this.reload(path);
+      await this.reload(path, { keepEdits: true });
     } else {
       this.#patch(path, { disk: "changed" });
     }

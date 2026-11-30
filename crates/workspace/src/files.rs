@@ -35,12 +35,16 @@ pub(crate) const SKIPPED_DIRS: &[&str] = &[
 
 /// Walks the workspace for quick open and search: respects `.gitignore` (even
 /// outside a git repository), skips [`SKIPPED_DIRS`], includes other dotfiles,
-/// and never follows symlinks, so it cannot leave the root.
+/// and never follows symlinks, so it cannot leave the root. The folders above it
+/// are asked up to its repository's, as Git does: a `.gitignore` in the home
+/// folder says nothing about a project of its own.
 pub(crate) fn walker(root: &Path, max_file_bytes: Option<u64>) -> WalkBuilder {
+    let in_repository = root.ancestors().any(|dir| dir.join(".git").exists());
     let mut builder = WalkBuilder::new(root);
     builder
         .hidden(false)
-        .require_git(false)
+        .require_git(in_repository)
+        .parents(in_repository)
         .follow_links(false)
         .max_filesize(max_file_bytes)
         .filter_entry(|entry| {

@@ -63,7 +63,10 @@ export function DialogHost({ dialogs }: { dialogs: Dialogs }) {
         aria-describedby="dialog-message"
         onPointerDown={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
-          if (event.key === "Escape") dialogs.answer(dialog.cancel);
+          if (event.key !== "Escape") return;
+          // This dialog's alone: what is under it (the context composer) stays.
+          event.stopPropagation();
+          dialogs.answer(dialog.cancel);
         }}
       >
         <h2 id="dialog-title">{dialog.title}</h2>

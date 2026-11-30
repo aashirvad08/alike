@@ -87,11 +87,14 @@ impl Mcp {
         self.runtime.sweep();
     }
 
-    /// The registered servers, as they are now.
+    /// The registered servers, as they are now (`x8ai` changes them too).
     pub(crate) fn servers(&self) -> Vec<McpServer> {
         lock(&self.registry)
-            .as_ref()
-            .map(|r| r.servers().to_vec())
+            .as_mut()
+            .map(|r| {
+                r.reload();
+                r.servers().to_vec()
+            })
             .unwrap_or_default()
     }
 
@@ -103,6 +106,8 @@ impl Mcp {
         let approvals = approvals.as_mut().ok_or_else(|| {
             CommandError::new(ErrorCode::Internal, "MCP approvals are unavailable")
         })?;
+        // As the file is now: `x8ai` changes it too.
+        approvals.reload();
         Ok(f(approvals))
     }
 
@@ -114,6 +119,7 @@ impl Mcp {
         let registry = registry.as_mut().ok_or_else(|| {
             CommandError::new(ErrorCode::Internal, "the MCP registry is unavailable")
         })?;
+        registry.reload();
         f(registry).map_err(registry_error)
     }
 
@@ -329,14 +335,16 @@ pub async fn mcp_set_enabled(
 pub async fn mcp_remove(id: String, app: AppHandle) -> Result<(), CommandError> {
     blocking(&app, move |app| {
         let mcp = app.state::<Mcp>();
-        let removed = mcp.with_registry(|r| r.remove(&id))?;
-        for name in removed.secret_names() {
+        // It goes last: a new server may get its id, and must not find what is
+        // left of it.
+        let server = mcp.servers().into_iter().find(|s| s.id.as_str() == id);
+        for name in server.iter().flat_map(McpServer::secret_names) {
             mcp.secrets
-                .remove(&secret_account(removed.id.as_str(), name))
+                .remove(&secret_account(&id, name))
                 .map_err(|e| CommandError::new(ErrorCode::Internal, e.to_string()))?;
         }
-        mcp.with_approvals(|a| a.forget(removed.id.as_str()))?
-            .map_err(io_error)
+        mcp.with_approvals(|a| a.forget(&id))?.map_err(io_error)?;
+        mcp.with_registry(|r| r.remove(&id)).map(drop)
     })
     .await
 }

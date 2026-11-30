@@ -43,6 +43,9 @@ pub enum Isolated {
     Worktrees { branch: Option<String> },
     /// Not available, and why: agents run in the folder itself, one at a time.
     Shared(String),
+    /// None can start here, and why: a repository whose commits cannot be used
+    /// (docs/multi-agent.md).
+    Refused(String),
 }
 
 pub struct Agents {
@@ -137,9 +140,11 @@ impl Agents {
                 branch,
                 ..
             })) => Isolated::Worktrees { branch },
-            Ok(Some(_)) => Isolated::Shared("this repository has no commits yet".into()),
+            Ok(Some(_)) => Isolated::Refused(
+                "this repository has no commits yet: commit something first".into(),
+            ),
             Ok(None) => Isolated::Shared("this folder is not a Git repository".into()),
-            Err(error) => Isolated::Shared(format!("Git could not read this folder: {error}")),
+            Err(error) => Isolated::Refused(format!("Git could not read this folder: {error}")),
         }
     }
 
@@ -408,6 +413,26 @@ impl Agents {
             .map_err(|e| e.to_string())
     }
 
+    /// Commits on the session's own branch, whether or not its worktree is there.
+    pub fn commits(&self, session: &AgentSession) -> Result<u32, String> {
+        let Some(worktree) = &session.worktree else {
+            return Ok(0);
+        };
+        let git = self.git().ok_or("Git was not found.")?;
+        let repo = git
+            .repository(&session.workspace)
+            .map_err(|e| e.to_string())?
+            .ok_or("The repository is gone.")?;
+        if !git
+            .branch_exists(&repo, &worktree.branch)
+            .map_err(|e| e.to_string())?
+        {
+            return Ok(0);
+        }
+        git.commits_on(&repo, &worktree.branch, &worktree.base)
+            .map_err(|e| e.to_string())
+    }
+
     /// Removes a stopped session and its worktree: uncommitted changes go only
     /// with `discard`, and a branch with commits is kept. Returns the branch
     /// kept, with its commits.
@@ -540,7 +565,7 @@ pub fn review(name: &str, changes: &Changes) -> String {
     }
     if changes.truncated {
         out.push_str(&format!(
-            "\n{DIM}The diff is longer; this is its start.{RESET}\n"
+            "\n{DIM}This is not the whole diff: it is longer, or a file could not be shown.{RESET}\n"
         ));
     }
     out
@@ -579,6 +604,7 @@ mod tests {
             base: "a".repeat(40),
             commits: 1,
             uncommitted: true,
+            submodules: false,
             files: vec![
                 ChangedFile {
                     path: "src/new.rs".into(),

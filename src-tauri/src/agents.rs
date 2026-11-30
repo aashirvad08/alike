@@ -58,7 +58,16 @@ pub struct Agents {
     definitions: Vec<AgentDefinition>,
     runtime: AgentRuntime,
     environment: Mutex<Option<Arc<Resolved>>>,
+    /// Held while the login environment is read.
+    reading: Mutex<()>,
     isolation: Isolation,
+}
+
+/// The app's own environment, less anything that is not UTF-8.
+fn own_environment() -> Vec<(String, String)> {
+    std::env::vars_os()
+        .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
+        .collect()
 }
 
 /// The environment agents are found and started with.
@@ -74,6 +83,7 @@ impl Default for Agents {
             definitions: x8ai_agents::builtin(),
             runtime: AgentRuntime::default(),
             environment: Mutex::new(None),
+            reading: Mutex::new(()),
             isolation: Isolation::new(isolation::default_root(&home())),
         }
     }
@@ -114,14 +124,22 @@ impl Agents {
         if !refresh && let Some(resolved) = lock(&self.environment).as_ref() {
             return resolved.clone();
         }
+        // One at a time: what asked meanwhile has the same answer.
+        let _reading = lock(&self.reading);
+        let before = lock(&self.environment).clone();
+        if !refresh && let Some(resolved) = before {
+            return resolved;
+        }
         let shell = PathBuf::from(x8ai_pty::user_shell());
         let resolved = Arc::new(match resolve(&shell, &home(), RESOLVE_TIMEOUT) {
             Ok(vars) => Resolved {
                 vars,
                 problem: None,
             },
+            // What was read before is better than the app's own, which has not
+            // the user's PATH.
             Err(error) => Resolved {
-                vars: std::env::vars().collect(),
+                vars: before.map_or_else(own_environment, |r| r.vars.clone()),
                 problem: Some(error.to_string()),
             },
         });
@@ -659,7 +677,9 @@ fn isolation_of(git: Option<&Git>, root: &Path) -> WorkspaceIsolation {
         reason: reason.to_owned(),
     };
     let Some(git) = git else {
-        return unavailable("Git was not found, so agents cannot get workspaces of their own.");
+        return unavailable(
+            "Git was not found, so agents cannot get workspaces of their own. They are not isolated here: one at a time runs directly in this folder.",
+        );
     };
     match git.repository(root) {
         Ok(Some(Repository {
@@ -667,11 +687,15 @@ fn isolation_of(git: Option<&Git>, root: &Path) -> WorkspaceIsolation {
             branch,
             ..
         })) => WorkspaceIsolation::Worktrees { branch, head },
-        Ok(Some(_)) => {
-            unavailable("This repository has no commits yet; agent workspaces start from a commit.")
-        }
-        Ok(None) => unavailable("This folder is not a Git repository."),
-        Err(error) => unavailable(&format!("Git could not read this folder: {error}")),
+        Ok(Some(_)) => unavailable(
+            "This repository has no commits yet. Agent workspaces start from a commit: commit something first.",
+        ),
+        Ok(None) => unavailable(
+            "This folder is not a Git repository. Agents are not isolated here: one at a time runs directly in this folder.",
+        ),
+        Err(error) => unavailable(&format!(
+            "Git could not read this folder, so no agent can start here: {error}"
+        )),
     }
 }
 
@@ -1238,6 +1262,7 @@ pub async fn agent_changes(
             head: changes.head,
             commits: changes.commits,
             uncommitted: changes.uncommitted,
+            submodules: changes.submodules,
             files: changes
                 .files
                 .into_iter()
@@ -1338,9 +1363,10 @@ fn session_info(
 fn run_error(error: RunError) -> CommandError {
     let code = match &error {
         RunError::NotFound(_) => ErrorCode::NotFound,
-        RunError::AlreadyRunning | RunError::StillRunning | RunError::SharedBusy => {
-            ErrorCode::Conflict
-        }
+        RunError::AlreadyRunning
+        | RunError::StillRunning
+        | RunError::RunningElsewhere
+        | RunError::SharedBusy => ErrorCode::Conflict,
         RunError::Mismatch | RunError::ModelMismatch | RunError::OutsideWorkspace => {
             ErrorCode::PermissionDenied
         }
@@ -1352,7 +1378,9 @@ fn run_error(error: RunError) -> CommandError {
 fn isolation_error(error: isolation::Error) -> CommandError {
     let code = match &error {
         isolation::Error::NoCommits => ErrorCode::InvalidInput,
-        isolation::Error::HasChanges => ErrorCode::Conflict,
+        isolation::Error::HasChanges
+        | isolation::Error::HasSubmodules
+        | isolation::Error::InUse => ErrorCode::Conflict,
         isolation::Error::Unsafe(_) => ErrorCode::PermissionDenied,
         isolation::Error::Git(_) | isolation::Error::Io { .. } => ErrorCode::Internal,
     };

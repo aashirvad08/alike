@@ -15,7 +15,8 @@ x8ai-secrets.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-nix.workspace = true
+# `fs`: a worktree is locked while its agent runs, across processes.
+nix = { workspace = true, features = ["signal", "fs"] }
 
 [dev-dependencies]
 tempfile.workspace = true

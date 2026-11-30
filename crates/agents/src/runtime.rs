@@ -22,7 +22,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use x8ai_core::agent::{AgentDefinition, AgentSessionId, SessionConfiguration};
 use x8ai_core::id::IntegrationId;
@@ -36,7 +36,7 @@ use x8ai_workspace::{Approval, ApprovalStore, ApprovedProvider, TrustStore};
 use crate::adapter::{names, shell_variables};
 use crate::discovery::find_executable;
 use crate::environment::var;
-use crate::isolation::Worktree;
+use crate::isolation::{Worktree, hold};
 
 /// Exactly what would run: shown to the user for approval, and then executed.
 #[derive(Clone, PartialEq, Eq)]
@@ -263,6 +263,8 @@ pub enum RunError {
     AlreadyRunning,
     #[error("the agent is still running; stop it first")]
     StillRunning,
+    #[error("the agent is running in this session already, in another x8ai")]
+    RunningElsewhere,
     #[error(
         "this folder is not a Git repository, so agents cannot get workspaces of their own; \
          one agent at a time runs directly in it, and one is running"
@@ -479,10 +481,26 @@ impl AgentRuntime {
             cwd: Some(record.cwd.clone()),
             env: Environment::Exactly(plan.env.clone()),
         };
+        // The worktree is this agent's while it runs, whichever x8ai runs it.
+        let held = match &record.worktree {
+            Some(worktree) => Some(
+                hold(&worktree.path)
+                    .map_err(|e| RunError::Pty(e.to_string()))?
+                    .ok_or(RunError::RunningElsewhere)?,
+            ),
+            None => None,
+        };
         let record = &mut records[index];
         record.configuration = plan.configuration.clone();
         match sessions.spawn(&program, size, events) {
             Ok(session) => {
+                if let Some(held) = held {
+                    let running = session.clone();
+                    std::thread::spawn(move || {
+                        while !running.wait_for_exit(Duration::from_secs(3600)) {}
+                        drop(held);
+                    });
+                }
                 record.pty = Some(session.clone());
                 record.failure = None;
                 Ok(session)

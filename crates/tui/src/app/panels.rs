@@ -409,6 +409,7 @@ impl App {
                 _ => {}
             }
             list.selected = 0;
+            list.offset = 0;
             self.refresh_list();
             return;
         }
@@ -856,6 +857,12 @@ impl App {
     /// Gives `what` to an agent's next launch: the one agent that can use it,
     /// or the one the user picks.
     pub(super) fn use_for_launch(&mut self, what: Use) {
+        if self.current.root.is_none() {
+            self.say(
+                "Agents work in a folder: open one with /cd first (ctrl-g h for the Welcome).",
+            );
+            return;
+        }
         let mut candidates = Vec::new();
         for definition in self.agents.definitions() {
             let fits = match &what {
@@ -905,12 +912,26 @@ impl App {
         }
     }
 
+    /// What `agent`'s next launch gets in the open space.
+    pub(super) fn draft(&self, agent: &str) -> Option<&Draft> {
+        let root = self.current.root.clone()?;
+        self.drafts.get(&(root, agent.to_owned()))
+    }
+
+    /// The same, to change; `None` with no folder open, where no agent works.
+    pub(super) fn draft_mut(&mut self, agent: &str) -> Option<&mut Draft> {
+        let root = self.current.root.clone()?;
+        Some(self.drafts.entry((root, agent.to_owned())).or_default())
+    }
+
     fn apply_use(&mut self, agent: &str, what: Use) {
         let name = self
             .agents
             .definition(agent)
             .map_or_else(|| agent.to_owned(), |d| d.name.clone());
-        let draft = self.drafts.entry(agent.to_owned()).or_default();
+        let Some(draft) = self.draft_mut(agent) else {
+            return;
+        };
         let said = match what {
             Use::Model(model) => {
                 let said = format!(
@@ -1175,7 +1196,7 @@ impl App {
                         .find(|s| s.id.as_str() == id),
                     _ => None,
                 };
-                let input = mcp_input(form, editing.as_ref().is_none_or(|s| s.enabled))?;
+                let input = mcp_input(form, editing.as_ref())?;
                 if input.scope == McpScopeKind::Workspace && root.is_none() {
                     return Err("“This folder” needs a folder open: /cd to one first.".to_owned());
                 }
@@ -1205,11 +1226,23 @@ impl App {
                 self.say(format!("{variable} is saved in your Keychain."));
             }
             FormFor::SkillAdd | FormFor::SkillEdit(_) => {
+                // What the form does not have stays as it was.
+                let editing = match &form.purpose {
+                    FormFor::SkillEdit(id) => self
+                        .services
+                        .skills()
+                        .into_iter()
+                        .find(|s| s.id.as_str() == id),
+                    _ => None,
+                };
+                let (description, allowed_tools) = editing
+                    .map(|s| (s.description, s.allowed_tools))
+                    .unwrap_or_default();
                 let input = SkillInput {
                     name: form.value("Name").trim().to_owned(),
-                    description: String::new(),
+                    description,
                     instructions: form.value("Instructions").trim().to_owned(),
-                    allowed_tools: Vec::new(),
+                    allowed_tools,
                     scope: [
                         McpScopeKind::Session,
                         McpScopeKind::Workspace,
@@ -1258,14 +1291,15 @@ impl App {
                 }
             }
             PickFor::Model(agent) => {
-                let draft = self.drafts.entry(agent.clone()).or_default();
-                draft.model = values.first().and_then(|v| {
-                    let (provider, model) = v.split_once('\t')?;
-                    Some(ModelSelection {
-                        provider: IntegrationId::new(provider.to_owned()).ok()?,
-                        model: model.to_owned(),
-                    })
-                });
+                if let Some(draft) = self.draft_mut(agent) {
+                    draft.model = values.first().and_then(|v| {
+                        let (provider, model) = v.split_once('\t')?;
+                        Some(ModelSelection {
+                            provider: IntegrationId::new(provider.to_owned()).ok()?,
+                            model: model.to_owned(),
+                        })
+                    });
+                }
                 self.refresh_panel();
             }
             PickFor::Mcp(agent) => {
@@ -1273,7 +1307,9 @@ impl App {
                     .iter()
                     .filter_map(|v| IntegrationId::new(v.clone()).ok())
                     .collect();
-                self.drafts.entry(agent.clone()).or_default().mcp = ids;
+                if let Some(draft) = self.draft_mut(agent) {
+                    draft.mcp = ids;
+                }
                 self.refresh_panel();
             }
             PickFor::Skills(agent) => {
@@ -1281,7 +1317,9 @@ impl App {
                     .iter()
                     .filter_map(|v| IntegrationId::new(v.clone()).ok())
                     .collect();
-                self.drafts.entry(agent.clone()).or_default().skills = ids;
+                if let Some(draft) = self.draft_mut(agent) {
+                    draft.skills = ids;
+                }
                 self.refresh_panel();
             }
         }
@@ -1360,8 +1398,12 @@ fn mcp_form(server: Option<&x8ai_core::mcp::McpServer>) -> Form {
     )
 }
 
-/// A server as the form describes it.
-fn mcp_input(form: &Form, enabled: bool) -> Result<McpServerInput, String> {
+/// A server as the form describes it; what the form does not have (the
+/// description, whether it is on) stays as `editing` has it.
+fn mcp_input(
+    form: &Form,
+    editing: Option<&x8ai_core::mcp::McpServer>,
+) -> Result<McpServerInput, String> {
     let target = form.value("Command or URL").trim().to_owned();
     let transport = if form.chosen("Transport") == 0 {
         McpServerTransport::Stdio {
@@ -1394,10 +1436,10 @@ fn mcp_input(form: &Form, enabled: bool) -> Result<McpServerInput, String> {
     }
     let input = McpServerInput {
         name: form.value("Name").trim().to_owned(),
-        description: String::new(),
+        description: editing.map_or_else(String::new, |s| s.description.clone()),
         transport,
         env,
-        enabled,
+        enabled: editing.is_none_or(|s| s.enabled),
         scope: [
             McpScopeKind::Global,
             McpScopeKind::Workspace,
@@ -1464,4 +1506,100 @@ fn skill_form(skill: Option<&x8ai_core::skill::Skill>, folder: bool) -> Form {
         form.note = Some("A skill is instructions for an agent session. It runs nothing. (“This folder” needs a folder open.)".to_owned());
     }
     form
+}
+
+#[cfg(test)]
+mod tests {
+    use x8ai_core::skill::Skill;
+
+    use super::*;
+    use crate::spaces::Spaces;
+
+    fn app() -> (tempfile::TempDir, App) {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        std::fs::create_dir(&home).unwrap();
+        let spaces = Spaces::new(temp.path().join("data"), home.clone());
+        let (tx, _rx) = std::sync::mpsc::channel();
+        (temp, App::new(spaces, home, tx, (100, 30)))
+    }
+
+    /// What the app saved, and the forms here do not have, stays.
+    #[test]
+    fn changing_a_server_keeps_what_the_form_does_not_have() {
+        let input = McpServerInput {
+            name: "Files".into(),
+            description: "Reads the project's files".into(),
+            transport: McpServerTransport::Stdio {
+                command: "npx".into(),
+                args: vec!["--config".into(), r#"{"a": "it's"}"#.into()],
+            },
+            env: Vec::new(),
+            enabled: false,
+            scope: McpScopeKind::Session,
+        };
+        let (_temp, mut app) = app();
+        let server = app.services.mcp_add(&input, None).unwrap();
+        assert_eq!(
+            mcp_input(&mcp_form(Some(&server)), Some(&server)).unwrap(),
+            input
+        );
+    }
+
+    #[test]
+    fn changing_a_skill_keeps_what_the_form_does_not_have() {
+        let (_temp, mut app) = app();
+        let input = SkillInput {
+            name: "Tests first".into(),
+            description: "Asks for a failing test".into(),
+            instructions: "Write a failing test first.".into(),
+            allowed_tools: Vec::new(),
+            scope: McpScopeKind::Session,
+        };
+        let skill = app.services.skill_add(&input, None).unwrap();
+        app.form_sent(&skill_form(Some(&skill), true)).unwrap();
+        let kept: Skill = app
+            .services
+            .skills()
+            .into_iter()
+            .find(|s| s.id == skill.id)
+            .unwrap();
+        assert_eq!(kept, skill);
+    }
+
+    #[test]
+    fn what_a_launch_gets_is_the_spaces_own() {
+        let (_temp, mut app) = app();
+        let model = Use::Model(ModelSelection {
+            provider: IntegrationId::new("anthropic").unwrap(),
+            model: "a-model".into(),
+        });
+        // No agent works with no folder open, so nothing is chosen for one.
+        assert_eq!(app.current.root, None);
+        app.use_for_launch(model.clone());
+        assert!(app.drafts.is_empty() && app.dialog.is_none());
+
+        app.current.root = Some("/a".into());
+        app.apply_use("claude-code", model);
+        assert!(app.draft("claude-code").unwrap().model.is_some());
+        app.current.root = Some("/b".into());
+        assert_eq!(app.draft("claude-code"), None);
+    }
+
+    #[test]
+    fn filtering_shows_the_list_from_its_top() {
+        let (temp, mut app) = app();
+        let folder = temp.path().join("project");
+        std::fs::create_dir(&folder).unwrap();
+        app.current = app.spaces.open(&folder).unwrap();
+        // The space with no shell started.
+        let view = crate::space::SpaceView::new(app.current.clone(), "~".into(), &app.tx);
+        app.views.push(view);
+        app.toggle_list(Sidebar::Catalog);
+        let at = app.view_at().unwrap();
+        app.views[at].list.offset = 12;
+        app.views[at].list.filtering = true;
+        app.list_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE));
+        assert_eq!(app.views[at].list.offset, 0);
+    }
 }

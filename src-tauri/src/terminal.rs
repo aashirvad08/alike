@@ -98,13 +98,16 @@ pub async fn terminal_create(
 ) -> Result<TerminalInfo, CommandError> {
     // The space's id and add-ons (ADR 0019). Reading what is installed can wait
     // for the login environment, so not on the IPC thread.
-    let env = tauri::async_runtime::spawn_blocking(move || crate::addons::terminal_env(&app))
-        .await
-        .unwrap_or_default();
-    let program = Program::LoginShell {
-        cwd: workspaces.root(),
-        env,
-    };
+    // Another workspace may open meanwhile: the shell starts in the one its
+    // environment is for.
+    let root = workspaces.root();
+    let cwd = root.clone();
+    let env = tauri::async_runtime::spawn_blocking(move || {
+        crate::addons::terminal_env(&app, root.as_deref())
+    })
+    .await
+    .unwrap_or_default();
+    let program = Program::LoginShell { cwd, env };
     let session = terminals
         .0
         .spawn(&program, size, Arc::new(ChannelEvents(events)))

@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::UNIX_EPOCH;
 
 use cap_std::ambient_authority;
-use cap_std::fs::{Dir, Metadata, MetadataExt, OpenOptions};
+use cap_std::fs::{Dir, Metadata, MetadataExt, OpenOptions, OpenOptionsExt};
 use x8ai_core::workspace::{DirEntry, EntryKind, FileContent, FileVersion, WorkspaceInfo};
 
 use crate::error::ConflictReason;
@@ -255,7 +255,12 @@ impl Workspace {
             SAVES.fetch_add(1, Ordering::Relaxed)
         ));
         let written = (|| {
-            let mut file = self.dir.create(&temp)?;
+            // The user's alone until it has the original's permissions, which
+            // may be as narrow.
+            let mut file = self.dir.open_with(
+                &temp,
+                OpenOptions::new().write(true).create_new(true).mode(0o600),
+            )?;
             file.write_all(text.as_bytes())?;
             file.sync_all()?;
             drop(file);

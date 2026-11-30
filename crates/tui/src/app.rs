@@ -198,6 +198,9 @@ pub struct App {
     /// The open space; the Welcome screen shows over it.
     pub current: SpaceInfo,
     pub question: Option<Question>,
+    /// Rows of the question's text scrolled past, when it is longer than the
+    /// window.
+    pub question_scroll: u16,
     /// A form or a picker on top.
     pub dialog: Option<Dialog>,
     /// Why `x8ai` stopped, when it was not the user's choice.
@@ -209,8 +212,9 @@ pub struct App {
     views: Vec<SpaceView>,
     agents: Agents,
     services: crate::services::Services,
-    /// What each agent's next launch gets, by agent id.
-    drafts: std::collections::HashMap<String, Draft>,
+    /// What each agent's next launch gets in each space, by the space's folder
+    /// and the agent's id (ADR 0023).
+    drafts: std::collections::HashMap<(PathBuf, String), Draft>,
     /// The catalog's items as the Catalog panel last read them.
     catalog: Vec<x8ai_core::catalog::CatalogItem>,
     /// Agents whose panes were closed while they ran: still ending.
@@ -222,7 +226,8 @@ pub struct App {
     next_pane: u32,
     next_split: u32,
     size: (u16, u16),
-    cursor: Option<(CursorShape, bool)>,
+    /// The cursor the terminal attached shows; `None` when that is not known.
+    cursor: Option<Option<(CursorShape, bool)>>,
     drag: Option<Drag>,
     quit: bool,
     /// Ctrl-g d: the terminal lets go, everything keeps running.
@@ -241,7 +246,7 @@ impl App {
             .filter(|r| r.available)
             .and_then(|r| spaces.reopen(Path::new(&r.root)).ok())
             .unwrap_or_else(|| spaces.home_space());
-        let agents = Agents::new(spaces.home(), std::env::vars().collect());
+        let agents = Agents::new(spaces.home(), environment());
         let services = crate::services::Services::new(spaces.data_dir().to_owned(), spaces.home());
         let mut app = Self {
             theme: Theme::detect(),
@@ -253,6 +258,7 @@ impl App {
             message: None,
             current,
             question: None,
+            question_scroll: 0,
             dialog: None,
             failure: None,
             recent: Vec::new(),
@@ -299,8 +305,9 @@ impl App {
         // The app's colors, dark or light as macOS is now.
         self.theme = Theme::new(hello.truecolor, crate::theme::dark_here());
         // A new terminal shows its own cursor, and has nothing held down.
-        self.cursor = None;
+        self.forget_cursor();
         self.drag = None;
+        self.here = None;
         if hello.folder.is_none() {
             self.show_welcome();
             self.here = self.offered_here();
@@ -544,7 +551,7 @@ impl App {
             self.say("Type a folder after /cd, or choose a recent space with ↑↓ and press Enter.");
             return;
         }
-        let matches = welcome::match_recent(arg, &self.recent);
+        let matches = welcome::match_recent(arg, &self.recent, &self.cwd, self.spaces.home());
         if matches.len() > 1 {
             let roots: Vec<String> = matches
                 .iter()
@@ -807,7 +814,7 @@ impl App {
         };
         match x8ai_addons::off_programs(&terminal, self.spaces.data_dir()) {
             Ok(Some(off)) => {
-                let mut vars: Vec<(String, String)> = std::env::vars().collect();
+                let mut vars = environment();
                 let path = vars
                     .iter()
                     .position(|(name, _)| name == "PATH")
@@ -1462,6 +1469,20 @@ impl App {
     }
 
     fn question_key(&mut self, key: KeyEvent) {
+        // What does not fit the window is read before it is answered.
+        let hidden = self
+            .question
+            .as_ref()
+            .map_or(0, |q| crate::ui::question_hidden(self.theme, q, self.size));
+        let scroll = self.question_scroll.min(hidden);
+        let page = (self.size.1 / 2).max(1);
+        self.question_scroll = match key.code {
+            KeyCode::Up | KeyCode::Char('k') => scroll.saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') => scroll.saturating_add(1).min(hidden),
+            KeyCode::PageUp => scroll.saturating_sub(page),
+            KeyCode::PageDown => scroll.saturating_add(page).min(hidden),
+            _ => scroll,
+        };
         let yes = match key.code {
             KeyCode::Char('y' | 'Y') => true,
             KeyCode::Char('n' | 'N') | KeyCode::Esc => false,
@@ -1471,6 +1492,7 @@ impl App {
         let Some(question) = self.question.take() else {
             return;
         };
+        self.question_scroll = 0;
         if !yes {
             return;
         }
@@ -1490,14 +1512,24 @@ impl App {
             }
             Ask::RemoveMcp(id) => {
                 match self.services.mcp_remove(&id) {
-                    Ok(server) => self.say(format!("{} is removed.", server.name)),
+                    Ok(server) => {
+                        for draft in self.drafts.values_mut() {
+                            draft.mcp.retain(|chosen| *chosen != server.id);
+                        }
+                        self.say(format!("{} is removed.", server.name));
+                    }
                     Err(error) => self.complain(error),
                 }
                 self.refresh_list();
             }
             Ask::RemoveSkill(id) => {
                 match self.services.skill_remove(&id) {
-                    Ok(skill) => self.say(format!("The skill {} is removed.", skill.name)),
+                    Ok(skill) => {
+                        for draft in self.drafts.values_mut() {
+                            draft.skills.retain(|chosen| *chosen != skill.id);
+                        }
+                        self.say(format!("The skill {} is removed.", skill.name));
+                    }
                     Err(error) => self.complain(error),
                 }
                 self.refresh_list();
@@ -1535,6 +1567,8 @@ impl App {
                 }
             }
             Msg::Input(Event::Mouse(event)) => self.mouse(event),
+            // A question waits for y or n: nothing goes to what is under it.
+            Msg::Input(Event::Paste(_)) if self.question.is_some() => {}
             Msg::Input(Event::Paste(text)) => match &mut self.dialog {
                 Some(Dialog::Form(form)) => form.paste(&text),
                 Some(Dialog::Picker(_)) => {}
@@ -1649,14 +1683,20 @@ impl App {
         view.focused_slot().and_then(|s| s.pane.cursor_style())
     }
 
+    /// What the terminal shows is not known: a new one, or one that missed a
+    /// draw. The next draw says which cursor it is again.
+    pub fn forget_cursor(&mut self) {
+        self.cursor = None;
+    }
+
     /// Shows the program's cursor shape (a bar in vim's insert mode, say), and
     /// the user's own shape elsewhere. Sent only when it changes.
     pub fn apply_cursor(&mut self, terminal: &mut Canvas) -> std::io::Result<()> {
         let wanted = self.wanted_cursor();
-        if wanted == self.cursor {
+        if self.cursor == Some(wanted) {
             return Ok(());
         }
-        self.cursor = wanted;
+        self.cursor = Some(wanted);
         let style = match wanted {
             // The block that does not blink is the default; the user's own
             // shape stands in for it.
@@ -1674,6 +1714,14 @@ impl App {
         };
         execute!(terminal.backend_mut(), style)
     }
+}
+
+/// This process's environment. A variable that is not UTF-8 is left out:
+/// `std::env::vars` would panic on it.
+fn environment() -> Vec<(String, String)> {
+    std::env::vars_os()
+        .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
+        .collect()
 }
 
 /// The cell of `body` at `cell`, from its top left, kept inside it.

@@ -35,6 +35,7 @@ const changes: AgentChanges = {
   head: "b".repeat(40),
   commits: 2,
   uncommitted: true,
+  submodules: false,
   files: [
     { path: "src/main.rs", change: "modified", from: null },
     { path: "README.md", change: "added", from: null },

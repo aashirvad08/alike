@@ -316,18 +316,35 @@ pub fn split_args(text: &str) -> Result<Vec<String>, String> {
     Ok(args)
 }
 
-/// Arguments as they are typed back into a form.
+/// Arguments as they are typed back into a form: [`split_args`] gives the same
+/// ones again.
 pub fn join_args(args: &[String]) -> String {
-    args.iter()
-        .map(|a| {
-            if a.is_empty() || a.contains(char::is_whitespace) {
-                format!("\"{a}\"")
-            } else {
-                a.clone()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
+    args.iter().map(|a| quoted(a)).collect::<Vec<_>>().join(" ")
+}
+
+/// `arg` quoted if it must be, in the quotes it does not have; with both kinds,
+/// in pieces (`"it's "'"so"'`), as nothing escapes a quote.
+fn quoted(arg: &str) -> String {
+    let plain = |c: char| !c.is_whitespace() && !matches!(c, '"' | '\'');
+    if !arg.is_empty() && arg.chars().all(plain) {
+        return arg.to_owned();
+    }
+    let mut out = String::new();
+    let mut rest = arg;
+    loop {
+        let quote = match rest.find(['"', '\'']) {
+            Some(at) if rest[at..].starts_with('"') => '\'',
+            _ => '"',
+        };
+        let end = rest.find(quote).unwrap_or(rest.len());
+        out.push(quote);
+        out.push_str(&rest[..end]);
+        out.push(quote);
+        rest = &rest[end..];
+        if rest.is_empty() {
+            return out;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -367,5 +384,18 @@ mod tests {
             form.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
             Outcome::Sent
         );
+    }
+
+    #[test]
+    fn arguments_with_quotes_survive_a_form() {
+        for args in [
+            vec![r#"{"a": 1}"#.to_owned()],
+            vec![r#"say"hi"#.to_owned(), String::new()],
+            vec!["it's".to_owned()],
+            vec![r#"both " and ' here"#.to_owned(), "'\"'".to_owned()],
+            vec!["\"".to_owned(), "plain".to_owned()],
+        ] {
+            assert_eq!(split_args(&join_args(&args)), Ok(args));
+        }
     }
 }

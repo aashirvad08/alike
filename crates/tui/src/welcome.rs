@@ -237,29 +237,41 @@ fn folders(query: &str, context: &Context<'_>) -> Vec<(PathBuf, Suggestion)> {
         .collect()
 }
 
-/// The recent spaces `/cd <arg>` means: the exact folder, or every one whose
-/// path ends with `arg` (`~/` taken as a prefix of the home folder), or else
-/// every one whose name starts with it. `/cd gymRL` and `/cd gym` match
-/// `/Users/me/gymRL`.
-pub fn match_recent<'a>(arg: &str, recent: &'a [RecentWorkspace]) -> Vec<&'a RecentWorkspace> {
-    let wanted = arg.trim().trim_end_matches('/');
+/// The recent spaces `/cd <arg>` means: every one whose path ends with `arg`,
+/// or else every one whose name starts with it. `/cd gymRL` and `/cd gym` match
+/// `/Users/me/gymRL`. A path that says where it starts (`/…`, `~/…`, `./…`,
+/// `..`) is that folder and no other, and one ending in `/` (a folder Tab
+/// completed) is not a name.
+pub fn match_recent<'a>(
+    arg: &str,
+    recent: &'a [RecentWorkspace],
+    cwd: &Path,
+    home: &Path,
+) -> Vec<&'a RecentWorkspace> {
+    let arg = arg.trim();
+    let wanted = arg.trim_end_matches('/');
     if wanted.is_empty() || wanted == "~" {
         return Vec::new();
     }
     let available = recent.iter().filter(|r| r.available);
-    if wanted.starts_with('/') {
-        return available.filter(|r| r.root == wanted).collect();
+    let first = wanted.split('/').next().unwrap_or(wanted);
+    if matches!(first, "" | "~" | "." | "..") {
+        let path = resolve(wanted, cwd, home);
+        return available.filter(|r| Path::new(&r.root) == path).collect();
     }
-    let relative = wanted.strip_prefix("~/").unwrap_or(wanted);
-    let suffix = format!("/{relative}");
+    // A folder here comes before a space elsewhere whose path ends the same.
+    if arg.contains('/') && cwd.join(wanted).is_dir() {
+        return Vec::new();
+    }
+    let suffix = format!("/{wanted}");
     let by_path: Vec<&RecentWorkspace> = available
         .clone()
         .filter(|r| r.root.ends_with(&suffix))
         .collect();
-    if !by_path.is_empty() || relative.contains('/') {
+    if !by_path.is_empty() || arg.contains('/') {
         return by_path;
     }
-    let prefix = relative.to_lowercase();
+    let prefix = wanted.to_lowercase();
     available
         .filter(|r| r.name.to_lowercase().starts_with(&prefix))
         .collect()
@@ -343,8 +355,9 @@ impl Line {
         let before = &self.text[..self.caret];
         let trimmed = before.trim_end();
         let start = trimmed
-            .rfind(|c: char| c.is_whitespace() || c == '/')
-            .map_or(0, |at| at + 1);
+            .char_indices()
+            .rfind(|(_, c)| c.is_whitespace() || *c == '/')
+            .map_or(0, |(at, c)| at + c.len_utf8());
         let start = if start == trimmed.len() && start > 0 {
             start - 1
         } else {
@@ -410,7 +423,7 @@ mod tests {
             recent("/Users/me/other/app"),
         ];
         let roots = |arg| {
-            match_recent(arg, &list)
+            match_recent(arg, &list, Path::new("/nowhere"), Path::new("/Users/me"))
                 .into_iter()
                 .map(|r| r.root.as_str())
                 .collect::<Vec<_>>()
@@ -431,7 +444,8 @@ mod tests {
     fn missing_folders_are_not_matched() {
         let mut gone = recent("/Users/me/gone");
         gone.available = false;
-        assert!(match_recent("gone", &[gone]).is_empty());
+        let nowhere = Path::new("/nowhere");
+        assert!(match_recent("gone", &[gone], nowhere, nowhere).is_empty());
     }
 
     #[test]
@@ -523,5 +537,49 @@ mod tests {
         assert_eq!(line.text(), "/");
         assert_eq!(line.take(), "/");
         assert!(line.is_empty());
+    }
+
+    #[test]
+    fn a_word_is_deleted_after_any_kind_of_space() {
+        // Option-Space types a no-break space, two bytes long.
+        let mut line = Line::default();
+        line.insert("/cd my\u{a0}app");
+        line.delete_word();
+        assert_eq!(line.text(), "/cd my\u{a0}");
+        line.delete_word();
+        assert_eq!(line.text(), "/cd ");
+        line.insert("日本\u{3000}語");
+        line.delete_word();
+        assert_eq!(line.text(), "/cd 日本\u{3000}");
+    }
+
+    #[test]
+    fn a_path_is_never_another_recent_space() {
+        let temp = tempfile::tempdir().unwrap();
+        let cwd = temp.path();
+        std::fs::create_dir_all(cwd.join("src")).unwrap();
+        let list = [
+            recent("/Users/me/work/code"),
+            recent("/Users/me/codebase"),
+            recent("/Users/me/.dots"),
+            recent("/Users/me/other/src"),
+        ];
+        let roots = |arg| {
+            match_recent(arg, &list, cwd, Path::new("/Users/me"))
+                .into_iter()
+                .map(|r| r.root.as_str())
+                .collect::<Vec<_>>()
+        };
+        let none = Vec::<&str>::new();
+        assert_eq!(roots("~/code"), none);
+        assert_eq!(roots("~/work/code"), ["/Users/me/work/code"]);
+        assert_eq!(roots("codeb/"), none);
+        assert_eq!(roots("."), none);
+        assert_eq!(roots(".."), none);
+        assert_eq!(roots("./code"), none);
+        // The folder `src` here, as Tab completes it; as a name, the space.
+        assert_eq!(roots("src/"), none);
+        assert_eq!(roots("src"), ["/Users/me/other/src"]);
+        assert_eq!(roots("code/"), ["/Users/me/work/code"]);
     }
 }

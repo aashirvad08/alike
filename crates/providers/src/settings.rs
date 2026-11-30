@@ -33,6 +33,9 @@ struct File {
 #[derive(Debug)]
 pub struct Settings {
     file: PathBuf,
+    /// Why the file could not be read: it is not written over then, as what it
+    /// holds is not known.
+    unreadable: Option<String>,
     providers: BTreeMap<String, ProviderSettings>,
 }
 
@@ -49,12 +52,17 @@ impl Settings {
     /// damaged one, which is moved aside.
     pub fn load(file: PathBuf) -> (Self, Option<String>) {
         let read = fs::read(&file);
+        let mut unreadable = None;
         let (providers, warning) = match read {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (BTreeMap::new(), None),
-            Err(e) => (
-                BTreeMap::new(),
-                Some(format!("{} could not be read: {e}", file.display())),
-            ),
+            Err(e) => {
+                let warning = format!(
+                    "{} could not be read ({e}); it is left as it is",
+                    file.display()
+                );
+                unreadable = Some(e.to_string());
+                (BTreeMap::new(), Some(warning))
+            }
             Ok(bytes) => match serde_json::from_slice::<File>(&bytes) {
                 Ok(parsed) if parsed.version == VERSION => {
                     let mut providers = parsed.providers;
@@ -77,7 +85,24 @@ impl Settings {
                 }
             },
         };
-        (Self { file, providers }, warning)
+        (
+            Self {
+                file,
+                unreadable,
+                providers,
+            },
+            warning,
+        )
+    }
+
+    /// Reads the file again: another x8ai may have changed it. Keeps what is
+    /// held when it cannot be read; returns the warning.
+    pub fn reload(&mut self) -> Option<String> {
+        let (read, warning) = Self::load(self.file.clone());
+        if read.unreadable.is_none() {
+            *self = read;
+        }
+        warning
     }
 
     pub fn get(&self, provider: &str) -> ProviderSettings {
@@ -113,6 +138,11 @@ impl Settings {
             path: shown.clone(),
             detail: e.to_string(),
         };
+        if let Some(reason) = &self.unreadable {
+            return Err(io(std::io::Error::other(format!(
+                "it could not be read ({reason}), so it is not written over"
+            ))));
+        }
         let json = serde_json::to_vec_pretty(&File {
             version: VERSION,
             providers: self.providers.clone(),
@@ -125,7 +155,9 @@ impl Settings {
             fs::create_dir_all(dir).map_err(io)?;
             fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(io)?;
         }
-        let temp = self.file.with_extension("json.tmp");
+        let temp = self
+            .file
+            .with_extension(format!("json.tmp-{}", std::process::id()));
         let mut out = fs::OpenOptions::new()
             .write(true)
             .create(true)

@@ -13,7 +13,7 @@ use x8ai_core::definition::DefinitionError;
 use x8ai_core::id::IntegrationId;
 use x8ai_core::mcp::{McpScope, McpScopeKind, McpServer, McpServerInput};
 
-use crate::files::{read_json, write_private};
+use crate::files::{Source, read_json, write_private};
 
 /// Most servers kept.
 pub const MAX_SERVERS: usize = 100;
@@ -41,7 +41,7 @@ pub enum Error {
 
 #[derive(Debug)]
 pub struct Registry {
-    file: PathBuf,
+    file: Source,
     servers: Vec<McpServer>,
 }
 
@@ -50,7 +50,7 @@ impl Registry {
     /// damaged file or dropped entries.
     pub fn load(file: PathBuf) -> (Self, Vec<String>) {
         let mut warnings = Vec::new();
-        let (parsed, warning) = read_json::<File>(&file);
+        let (parsed, source, warning) = read_json::<File>(file.clone());
         warnings.extend(warning);
         let mut servers: Vec<McpServer> = Vec::new();
         match parsed {
@@ -82,7 +82,23 @@ impl Registry {
             None => {}
         }
         servers.truncate(MAX_SERVERS);
-        (Self { file, servers }, warnings)
+        (
+            Self {
+                file: source,
+                servers,
+            },
+            warnings,
+        )
+    }
+
+    /// Reads the file again: another x8ai may have changed it. Keeps what is
+    /// held when it cannot be read; returns the warnings.
+    pub fn reload(&mut self) -> Vec<String> {
+        let (read, warnings) = Self::load(self.file.path.clone());
+        if read.file.unreadable.is_none() {
+            *self = read;
+        }
+        warnings
     }
 
     pub fn servers(&self) -> &[McpServer] {
@@ -207,7 +223,7 @@ impl Registry {
         };
         let json = serde_json::to_vec_pretty(&file).expect("serializable");
         write_private(&self.file, &json).map_err(|e| Error::Io {
-            path: self.file.display().to_string(),
+            path: self.file.path.display().to_string(),
             detail: e.to_string(),
         })
     }

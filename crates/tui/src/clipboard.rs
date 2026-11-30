@@ -5,7 +5,10 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 pub fn copy(text: &str) -> Result<(), String> {
+    // It reads text in the locale's character set, which is not UTF-8 when the
+    // environment names no locale (over ssh, say).
     let mut child = Command::new("pbcopy")
+        .env("LC_ALL", "en_US.UTF-8")
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

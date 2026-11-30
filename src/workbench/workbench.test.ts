@@ -1011,6 +1011,7 @@ describe("Workbench agent sessions", () => {
       head: "b".repeat(40),
       commits: 1,
       uncommitted: true,
+      submodules: false,
       files: [{ path: "src/main.py", change: "modified", from: null }],
       diff: "--- a/src/main.py\n+++ b/src/main.py\n+print('agent')\n",
       truncated: false,
@@ -1044,12 +1045,14 @@ describe("Workbench agent sessions", () => {
     await answer(workbench, "cancel");
     expect(state.calls).not.toContain("stop 1");
 
+    // Its terminal is closed, and a closed terminal reports no exit: its pane is
+    // marked ended all the same.
     workbench.stopAgent(1);
     await answer(workbench, "stop");
-    workbench.terminals.ended(workbench.terminals.paneOfSession(1)!.key, { type: "exited", exit: { code: 0, signal: null } });
     for (let i = 0; i < 3; i++) await settle();
     expect(state.calls).toContain("stop 1");
     expect(workbench.agents.session(1)?.state).toEqual({ state: "notRunning" });
+    expect(workbench.terminals.paneOfSession(1)?.running).toBe(false);
   });
 
   it("removes a workspace only after saying what goes, and discards uncommitted work only then", async () => {
@@ -1062,6 +1065,7 @@ describe("Workbench agent sessions", () => {
       head: "a".repeat(40),
       commits: 0,
       uncommitted: true,
+      submodules: false,
       files: [{ path: "notes.txt", change: "untracked", from: null }],
       diff: "",
       truncated: false,
@@ -1561,6 +1565,7 @@ describe("Workbench context between sessions", () => {
       head: "b".repeat(40),
       commits: 1,
       uncommitted: false,
+      submodules: false,
       files: [{ path: "src/parser.rs", change: "added", from: null }],
       diff: "diff --git a/src/parser.rs b/src/parser.rs\n+++ b/src/parser.rs\n+fn parse() {}",
       truncated: false,
@@ -1727,7 +1732,8 @@ describe("Workbench add-ons and spaces", () => {
     workbench.addAddon("starship");
     await settle();
     const install = [...workbench.terminals.get().panes.values()].find((p) => p.kind.type === "install");
-    expect(install?.kind).toEqual({ type: "install", token: 7, addon: "starship", name: "Starship" });
+    const space = state.spaces.find((s) => s.root === "/Users/me/project")!.id;
+    expect(install?.kind).toEqual({ type: "install", token: 7, addon: "starship", name: "Starship", space });
     expect(install?.title).toBe("Installing Starship");
     expect(workbench.layout.get().terminalVisible).toBe(true);
 
@@ -1742,6 +1748,38 @@ describe("Workbench add-ons and spaces", () => {
     workbench.terminals.requestFocus();
     await settle();
     expect(workbench.notifications.get().filter((n) => n.message.includes("Starship is installed"))).toHaveLength(1);
+  });
+
+  it("an install that ends while another space is open says where it is added", async () => {
+    const { workbench, state } = await opened();
+    state.trusted.add("/Users/me/project");
+    workbench.addAddon("starship");
+    await settle();
+    const install = [...workbench.terminals.get().panes.values()].find((p) => p.kind.type === "install")!;
+    state.recent.push({ id: null, root: "/Users/me/other", name: "other", available: true });
+    workbench.openRecent("/Users/me/other");
+    await settle();
+    await settle();
+
+    state.installed.add("starship");
+    state.spaces.find((s) => s.root === "/Users/me/project")!.addons.push("starship");
+    workbench.terminals.ended(install.key, { type: "exited", exit: { code: 0, signal: null } });
+    await settle();
+    await settle();
+    expect(workbench.notifications.get().at(-1)).toMatchObject({ tone: "info", message: "Starship is installed and added to project." });
+  });
+
+  it("asks before closing an install that is running", async () => {
+    const { workbench } = await opened();
+    workbench.addAddon("starship");
+    await settle();
+    const install = [...workbench.terminals.get().panes.values()].find((p) => p.kind.type === "install")!;
+    started(workbench, install.key, 31);
+    workbench.closeTerminalPane(install.key);
+    await settle();
+    expect(workbench.dialogs.get()?.message).toContain("still running");
+    await answer(workbench, "cancel");
+    expect(workbench.terminals.get().panes.has(install.key)).toBe(true);
   });
 
   it("a declined install opens nothing, and a failed one says so", async () => {

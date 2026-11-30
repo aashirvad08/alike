@@ -20,8 +20,10 @@ use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use nix::errno::Errno;
+use nix::fcntl::{Flock, FlockArg};
 use serde::{Deserialize, Serialize};
 use x8ai_core::id::IntegrationId;
 use x8ai_core::model::{ModelSelection, is_model_id};
@@ -42,6 +44,10 @@ pub enum Error {
     NoCommits,
     #[error("the agent's workspace has uncommitted changes")]
     HasChanges,
+    #[error("the agent's workspace has Git submodules, and commits made in them go with it")]
+    HasSubmodules,
+    #[error("its agent is running, here or in another x8ai; stop it first")]
+    InUse,
     #[error("{0}")]
     Git(#[from] x8ai_git::Error),
     #[error("{path}: {detail}")]
@@ -100,6 +106,10 @@ struct Metadata {
     /// Skill ids, versions and fingerprints.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     skills: Vec<SkillRef>,
+    /// The workspace, as a folder inside the repository (`""`: all of it).
+    /// `None` in metadata from before it was recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    prefix: Option<String>,
 }
 
 const METADATA_VERSION: u32 = 1;
@@ -187,7 +197,7 @@ impl Isolation {
             }
             if let Err(error) = git.add_worktree(repo, &worktree.path, &worktree.branch, &base) {
                 // Leave nothing half-made behind: no directory, no branch.
-                let _ = git.remove_worktree(repo, &worktree.path, true);
+                let _ = git.discard_worktree(repo, &worktree.path);
                 let _ = fs::remove_dir_all(&worktree.path);
                 if git.branch_exists(repo, &worktree.branch).unwrap_or(false) {
                     let _ = git.delete_branch(repo, &worktree.branch);
@@ -215,6 +225,7 @@ impl Isolation {
                     model: worktree.model.clone(),
                     mcp: worktree.mcp.clone(),
                     skills: worktree.skills.clone(),
+                    prefix: Some(repo.prefix.clone()),
                 },
             )?;
             return Ok(Worktree {
@@ -227,9 +238,10 @@ impl Isolation {
         ))
     }
 
-    /// The agent worktrees made earlier for `repo` that still exist, oldest first.
-    /// Anything in the directory that is not exactly what `create` makes is
-    /// ignored.
+    /// The agent worktrees made earlier for `repo` that still exist, oldest first:
+    /// those of sessions of the same folder of the repository, since a session
+    /// belongs to the workspace it was approved for. Anything in the directory
+    /// that is not exactly what `create` makes is ignored.
     pub fn find(&self, git: &Git, repo: &Repository) -> Result<Vec<Worktree>, Error> {
         let dir = self.repository_dir(repo);
         let Ok(entries) = fs::read_dir(&dir) else {
@@ -251,6 +263,7 @@ impl Isolation {
                     && is_token(&meta.token)
                     && name == format!("{agent}-{}", meta.token)
                     && check_commit(&meta.base).is_ok()
+                    && meta.prefix.as_ref().is_none_or(|p| *p == repo.prefix)
                     && meta.model.as_ref().is_none_or(|m| is_model_id(&m.model))
                     && meta.skills.iter().all(|s| {
                         s.fingerprint.len() == 16
@@ -281,9 +294,11 @@ impl Isolation {
         Ok(found)
     }
 
-    /// Removes an agent's worktree. Refused while it has uncommitted changes,
-    /// unless `discard`. Its branch is deleted only if the agent committed nothing
-    /// on it; otherwise the branch, and so every commit, is kept.
+    /// Removes an agent's worktree. Refused while it has uncommitted changes, or
+    /// submodules (whose repositories go with it), unless `discard`. Its branch is
+    /// deleted only if the agent committed nothing on it; otherwise the branch, and
+    /// so every commit, is kept. Commits made on a detached HEAD, which no branch
+    /// has, are given one.
     pub fn remove(
         &self,
         git: &Git,
@@ -300,28 +315,109 @@ impl Isolation {
                 worktree.path.display()
             )));
         }
-        let commits = if worktree.path.exists() {
-            if !discard && !git.is_clean(&worktree.path)? {
-                return Err(Error::HasChanges);
-            }
-            git.commits_since(&worktree.path, &worktree.base)?
+        let _hold = hold(&worktree.path)?.ok_or(Error::InUse)?;
+        // What is on the branch itself, which is what deleting it would lose:
+        // the folder may be gone, or its HEAD somewhere else.
+        let branch_exists = git.branch_exists(repo, &worktree.branch)?;
+        let on_branch = if branch_exists {
+            git.commits_on(repo, &worktree.branch, &worktree.base)?
         } else {
             0
         };
-        git.remove_worktree(repo, &worktree.path, discard)?;
-        let kept_branch = if commits > 0 {
-            Some(worktree.branch.clone())
-        } else {
-            if git.branch_exists(repo, &worktree.branch)? {
-                git.delete_branch(repo, &worktree.branch)?;
+        let mut kept = (on_branch > 0).then(|| (worktree.branch.clone(), on_branch));
+        if worktree.path.exists() {
+            if !discard && !git.is_clean(&worktree.path)? {
+                return Err(Error::HasChanges);
             }
-            None
-        };
+            if !discard && git.has_submodules(&worktree.path)? {
+                return Err(Error::HasSubmodules);
+            }
+            kept = self.keep_head(git, repo, worktree)?.or(kept);
+        }
+        git.remove_worktree(repo, &worktree.path, discard)?;
+        if branch_exists && on_branch == 0 {
+            git.delete_branch(repo, &worktree.branch)?;
+        }
         let _ = fs::remove_file(dir.join(format!("{}.json", worktree.name)));
+        let _ = fs::remove_file(lock_file(&worktree.path));
+        let (kept_branch, commits) = kept.unzip();
         Ok(Removal {
             kept_branch,
-            commits,
+            commits: commits.unwrap_or(0),
         })
+    }
+
+    /// Where the worktree's HEAD is, when that is not its own branch and has
+    /// commits beyond the base: the branch they are on, made now if they are on
+    /// none, and how many. `None` when there is nothing more to keep.
+    fn keep_head(
+        &self,
+        git: &Git,
+        repo: &Repository,
+        worktree: &Worktree,
+    ) -> Result<Option<(String, u32)>, Error> {
+        let Some((head, branch)) = git.head(&worktree.path)? else {
+            return Ok(None);
+        };
+        if branch.as_deref() == Some(worktree.branch.as_str()) {
+            return Ok(None);
+        }
+        let commits = git.commits_since(&worktree.path, &worktree.base)?;
+        if commits == 0 {
+            return Ok(None);
+        }
+        if let Some(branch) = branch {
+            // One the agent made itself: it stays as it is.
+            return Ok(Some((branch, commits)));
+        }
+        let rescued = format!("{}-detached", worktree.branch);
+        if !git.is_referenced(repo, &head)? {
+            git.create_branch(repo, &rescued, &head)?;
+        }
+        // Not there when another branch has them: the user's own.
+        Ok(git
+            .branch_exists(repo, &rescued)?
+            .then_some((rescued, commits)))
+    }
+}
+
+/// How long a worktree's lock is waited for: an agent that just ended lets go of
+/// it a moment later.
+const HOLD_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// `<worktree>.lock`, beside it.
+fn lock_file(worktree: &Path) -> PathBuf {
+    let mut path = worktree.as_os_str().to_owned();
+    path.push(".lock");
+    path.into()
+}
+
+/// Holds the worktree for an agent that runs in it, or its removal, until
+/// dropped. `None` while another holds it: the app and `x8ai` find each other's
+/// worktrees, and neither knows which of them the other's agents run in.
+pub(crate) fn hold(worktree: &Path) -> Result<Option<Flock<fs::File>>, Error> {
+    let path = lock_file(worktree);
+    let io = |e: std::io::Error| Error::Io {
+        path: path.display().to_string(),
+        detail: e.to_string(),
+    };
+    let deadline = Instant::now() + HOLD_TIMEOUT;
+    loop {
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .mode(0o600)
+            .open(&path)
+            .map_err(io)?;
+        match Flock::lock(file, FlockArg::LockExclusiveNonblock) {
+            Ok(lock) => return Ok(Some(lock)),
+            Err((_, Errno::EWOULDBLOCK)) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err((_, Errno::EWOULDBLOCK)) => return Ok(None),
+            Err((_, errno)) => return Err(io(errno.into())),
+        }
     }
 }
 

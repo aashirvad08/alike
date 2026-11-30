@@ -5,6 +5,7 @@
 
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use x8ai_core::addon::AddonReach;
 
@@ -105,8 +106,13 @@ pub fn off_programs(
     for entry in std::fs::read_dir(&dir)? {
         let entry = entry?;
         let name = entry.file_name();
-        if !stand_ins.iter().any(|(program, _)| name == *program) {
-            std::fs::remove_file(entry.path())?;
+        // Another terminal, starting now, may be writing here too.
+        let being_written = name.to_string_lossy().contains(TEMPORARY);
+        if !being_written && !stand_ins.iter().any(|(program, _)| name == *program) {
+            match std::fs::remove_file(entry.path()) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
+                _ => {}
+            }
         }
     }
     Ok(Some(dir))
@@ -170,6 +176,9 @@ pub fn terminal_env(
     (env, problem)
 }
 
+/// In the name of a file being written, before it replaces the one it is for.
+const TEMPORARY: &str = ".tmp-";
+
 /// Writes the space's files (its zsh files, its stand-ins), the user's alone
 /// (`mode`), each replaced whole.
 fn write_files(
@@ -178,10 +187,15 @@ fn write_files(
     files: &[(&'static str, String)],
     mode: u32,
 ) -> std::io::Result<()> {
+    static WRITES: AtomicU64 = AtomicU64::new(0);
     std::fs::create_dir_all(dir)?;
     std::fs::set_permissions(spaces, std::fs::Permissions::from_mode(0o700))?;
     for (name, text) in files {
-        let temp = dir.join(format!("{name}.tmp-{}", std::process::id()));
+        let temp = dir.join(format!(
+            "{name}{TEMPORARY}{}-{}",
+            std::process::id(),
+            WRITES.fetch_add(1, Ordering::Relaxed)
+        ));
         let written = std::fs::OpenOptions::new()
             .write(true)
             .create(true)
@@ -236,5 +250,33 @@ mod tests {
         let space = SpaceTerminal { off: &[], ..space };
         assert_eq!(off_programs(&space, data.path()).unwrap(), None);
         assert!(!dir.exists());
+    }
+
+    #[test]
+    fn terminals_started_at_once_do_not_get_in_each_others_way() {
+        let data = tempfile::tempdir().unwrap();
+        let off = ["neovim".to_owned(), "ripgrep".to_owned()];
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    for _ in 0..40 {
+                        let space = SpaceTerminal {
+                            id: "ws-abcdef",
+                            title: "app (ws-abcdef)",
+                            addons: &[],
+                            off: &off,
+                            trusted: true,
+                        };
+                        off_programs(&space, data.path()).unwrap().unwrap();
+                    }
+                });
+            }
+        });
+        let mut names: Vec<_> = std::fs::read_dir(data.path().join("spaces/ws-abcdef/off"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["nvim", "rg"]);
     }
 }

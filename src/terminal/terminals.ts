@@ -12,7 +12,14 @@ import type { SessionEnding } from "./session";
 export type PaneKind =
   | { readonly type: "shell" }
   | { readonly type: "agent"; readonly agent: string; readonly name: string; readonly session: number }
-  | { readonly type: "install"; readonly token: number; readonly addon: string; readonly name: string };
+  | {
+      readonly type: "install";
+      readonly token: number;
+      readonly addon: string;
+      readonly name: string;
+      /** The space it was confirmed for, by id. */
+      readonly space: string | null;
+    };
 
 export const SHELL: PaneKind = { type: "shell" };
 

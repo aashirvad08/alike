@@ -189,8 +189,9 @@ impl SecretStore for Keychain {
 /// app run rather than at every launch: each read by an app macOS does not
 /// recognize (an unsigned build, rebuilt) asks the user for their password.
 /// Saving and removing go through to the store and update what is kept, so a
-/// removed key is never used again. Only values are kept, never their absence:
-/// a key saved elsewhere is still found.
+/// removed key is never used again, whoever removed it: before a kept one is used,
+/// the store is asked (without reading it) whether it still has it. Only values
+/// are kept, never their absence: a key saved elsewhere is still found.
 pub struct Cached {
     store: Box<dyn SecretStore>,
     kept: Mutex<HashMap<String, SecretValue>>,
@@ -212,6 +213,17 @@ impl Cached {
     fn kept(&self) -> std::sync::MutexGuard<'_, HashMap<String, SecretValue>> {
         self.kept.lock().unwrap_or_else(PoisonError::into_inner)
     }
+
+    /// The value kept, unless the store no longer has it (another x8ai removed
+    /// it), which forgets it. A store that cannot say counts as having it.
+    fn still_kept(&self, account: &str) -> Option<SecretValue> {
+        let value = self.kept().get(account).cloned()?;
+        if matches!(self.store.contains(account), Ok(false)) {
+            self.kept().remove(account);
+            return None;
+        }
+        Some(value)
+    }
 }
 
 impl SecretStore for Cached {
@@ -221,8 +233,8 @@ impl SecretStore for Cached {
         Ok(())
     }
     fn get(&self, account: &str) -> Result<Option<SecretValue>, Error> {
-        if let Some(value) = self.kept().get(account) {
-            return Ok(Some(value.clone()));
+        if let Some(value) = self.still_kept(account) {
+            return Ok(Some(value));
         }
         let _one_at_a_time = self.reading.lock().unwrap_or_else(PoisonError::into_inner);
         // Read by whoever held the lock before.
@@ -236,12 +248,14 @@ impl SecretStore for Cached {
         Ok(value)
     }
     fn contains(&self, account: &str) -> Result<bool, Error> {
-        if self.kept().contains_key(account) {
+        if self.still_kept(account).is_some() {
             return Ok(true);
         }
         self.store.contains(account)
     }
     fn remove(&self, account: &str) -> Result<(), Error> {
+        // After a read that is under way, which would keep it again.
+        let _one_at_a_time = self.reading.lock().unwrap_or_else(PoisonError::into_inner);
         self.kept().remove(account);
         self.store.remove(account)
     }
@@ -342,6 +356,22 @@ mod tests {
         // Absence is not kept: a key saved elsewhere is found.
         inner.store.set("openai", &key).unwrap();
         assert_eq!(cached.get("openai").unwrap(), Some(key));
+    }
+
+    #[test]
+    fn a_kept_key_removed_by_another_process_is_not_used() {
+        let inner = std::sync::Arc::new(Counting::default());
+        let key = SecretValue::new("sk-test-not-a-real-key").unwrap();
+        inner.store.set("openai", &key).unwrap();
+        let cached = Cached::new(Box::new(inner.clone()));
+        assert_eq!(cached.get("openai").unwrap(), Some(key));
+        // Not through this cache.
+        inner.store.remove("openai").unwrap();
+        assert!(!cached.contains("openai").unwrap());
+        assert_eq!(cached.get("openai").unwrap(), None);
+        let other = SecretValue::new("sk-test-another-key").unwrap();
+        inner.store.set("openai", &other).unwrap();
+        assert_eq!(cached.get("openai").unwrap(), Some(other));
     }
 
     #[test]

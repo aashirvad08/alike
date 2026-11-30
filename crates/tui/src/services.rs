@@ -309,16 +309,19 @@ impl Services {
 
     /// Removes a server, its saved secrets, and its approvals.
     pub fn mcp_remove(&mut self, id: &str) -> Result<McpServer, String> {
-        let removed = self.registry().remove(id).map_err(|e| e.to_string())?;
-        for name in removed.secret_names() {
+        let mut registry = self.registry();
+        let server = registry.get(id).cloned().ok_or("No such MCP server.")?;
+        // It goes last: a new server may get its id, and must not find what is
+        // left of it.
+        for name in server.secret_names() {
             self.mcp_secrets
-                .remove(&secret_account(removed.id.as_str(), name))
+                .remove(&secret_account(server.id.as_str(), name))
                 .map_err(|e| e.to_string())?;
         }
         self.mcp_approvals()
-            .forget(removed.id.as_str())
+            .forget(server.id.as_str())
             .map_err(|e| e.to_string())?;
-        Ok(removed)
+        registry.remove(id).map_err(|e| e.to_string())
     }
 
     /// Saves the value of a server's secret variable in the Keychain.

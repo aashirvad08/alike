@@ -101,6 +101,9 @@ impl Workspace {
                     let mut searcher = SearcherBuilder::new()
                         .binary_detection(BinaryDetection::quit(b'\0'))
                         .line_number(true)
+                        // The text as the editor has it: a byte order mark is
+                        // part of the first line, and UTF-16 is binary.
+                        .bom_sniffing(false)
                         .build();
                     loop {
                         let next = paths_rx

@@ -29,14 +29,14 @@ const MAX_STORE_BYTES: u64 = 1024 * 1024;
 /// Recently opened workspaces, most recent first.
 #[derive(Debug)]
 pub struct RecentWorkspaces {
-    file: PathBuf,
+    file: Source,
     entries: Vec<Entry>,
 }
 
 /// Folders the user has explicitly trusted.
 #[derive(Debug)]
 pub struct TrustStore {
-    file: PathBuf,
+    file: Source,
     entries: Vec<Entry>,
 }
 
@@ -51,7 +51,7 @@ struct Entry {
 /// Agents the user allowed to run in a folder (ADR 0012).
 #[derive(Debug)]
 pub struct ApprovalStore {
-    file: PathBuf,
+    file: Source,
     entries: Vec<ApprovalEntry>,
 }
 
@@ -154,8 +154,18 @@ impl RecentWorkspaces {
     /// Loads the list. A missing file is an empty list; see [`load`] for the
     /// handling of a damaged one.
     pub fn load(file: PathBuf) -> (Self, Option<String>) {
-        let (entries, warning) = load(&file);
+        let (entries, file, warning) = load(file);
         (Self { file, entries }, warning)
+    }
+
+    /// Reads the file again: another x8ai may have changed it. Keeps what is
+    /// held when it cannot be read; returns the warning.
+    pub fn reload(&mut self) -> Option<String> {
+        let (read, warning) = Self::load(self.file.path.clone());
+        if read.file.unreadable.is_none() {
+            *self = read;
+        }
+        warning
     }
 
     /// Moves `root` to the front of the list, or adds it there.
@@ -208,8 +218,18 @@ impl RecentWorkspaces {
 
 impl TrustStore {
     pub fn load(file: PathBuf) -> (Self, Option<String>) {
-        let (entries, warning) = load(&file);
+        let (entries, file, warning) = load(file);
         (Self { file, entries }, warning)
+    }
+
+    /// Reads the file again: another x8ai may have changed it. Keeps what is
+    /// held when it cannot be read; returns the warning.
+    pub fn reload(&mut self) -> Option<String> {
+        let (read, warning) = Self::load(self.file.path.clone());
+        if read.file.unreadable.is_none() {
+            *self = read;
+        }
+        warning
     }
 
     /// Trust applies to exactly this folder. It is not inherited by its parent or
@@ -236,11 +256,20 @@ impl TrustStore {
 
 impl ApprovalStore {
     pub fn load(file: PathBuf) -> (Self, Option<String>) {
-        let (mut entries, warning) = load::<ApprovalEntry>(&file);
+        let (mut entries, file, warning) = load::<ApprovalEntry>(file);
         for entry in &mut entries {
             entry.agents.retain(|a| a.program.is_absolute());
         }
         (Self { file, entries }, warning)
+    }
+
+    /// As [`TrustStore::reload`].
+    pub fn reload(&mut self) -> Option<String> {
+        let (read, warning) = Self::load(self.file.path.clone());
+        if read.file.unreadable.is_none() {
+            *self = read;
+        }
+        warning
     }
 
     /// Whether exactly this launch was approved in exactly this folder.
@@ -320,19 +349,45 @@ impl ApprovalStore {
     }
 }
 
+/// A store's file. One that could not be read (too many open files, a disk that
+/// is not there) is never written over: what it holds is not known.
+#[derive(Debug, Clone)]
+pub(crate) struct Source {
+    pub(crate) path: PathBuf,
+    /// Why it could not be read.
+    pub(crate) unreadable: Option<String>,
+}
+
 /// Reads a store. A missing file is empty. A damaged or unexpected one is moved
 /// aside to `<name>.corrupt` (so nothing is silently destroyed) and treated as
-/// empty; the returned warning says so. Entries whose root is not an absolute
-/// path are dropped.
-pub(crate) fn load<T: DeserializeOwned + Rooted>(file: &Path) -> (Vec<T>, Option<String>) {
-    let parsed = match fs::metadata(file) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (Vec::new(), None),
-        Err(e) => Err(e.to_string()),
-        Ok(metadata) if metadata.len() > MAX_STORE_BYTES => {
-            Err(format!("{} bytes is too large", metadata.len()))
+/// empty; the returned warning says so. One that cannot be read now stays where
+/// it is, treated as empty, and is not written over. Entries whose root is not an
+/// absolute path are dropped.
+pub(crate) fn load<T: DeserializeOwned + Rooted>(
+    file: PathBuf,
+) -> (Vec<T>, Source, Option<String>) {
+    let source = |unreadable| Source {
+        path: file.clone(),
+        unreadable,
+    };
+    let read = fs::metadata(&file).and_then(|metadata| {
+        if metadata.len() > MAX_STORE_BYTES {
+            return Ok(Err(format!("{} bytes is too large", metadata.len())));
         }
-        Ok(_) => fs::read(file)
-            .map_err(|e| e.to_string())
+        fs::read(&file).map(Ok)
+    });
+    let parsed = match read {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return (Vec::new(), source(None), None);
+        }
+        Err(e) => {
+            let warning = format!(
+                "{} could not be read ({e}); it is left as it is",
+                file.display()
+            );
+            return (Vec::new(), source(Some(e.to_string())), Some(warning));
+        }
+        Ok(bytes) => bytes
             .and_then(|bytes| {
                 serde_json::from_slice::<StoreFile<T>>(&bytes).map_err(|e| e.to_string())
             })
@@ -347,11 +402,11 @@ pub(crate) fn load<T: DeserializeOwned + Rooted>(file: &Path) -> (Vec<T>, Option
     match parsed {
         Ok(mut entries) => {
             entries.retain(|e| e.root().is_none_or(Path::is_absolute));
-            (entries, None)
+            (entries, source(None), None)
         }
         Err(reason) => {
             let aside = file.with_extension("json.corrupt");
-            let moved = fs::rename(file, &aside).is_ok();
+            let moved = fs::rename(&file, &aside).is_ok();
             let warning = format!(
                 "{} could not be read ({reason}); starting empty{}",
                 file.display(),
@@ -361,13 +416,20 @@ pub(crate) fn load<T: DeserializeOwned + Rooted>(file: &Path) -> (Vec<T>, Option
                     String::new()
                 }
             );
-            (Vec::new(), Some(warning))
+            (Vec::new(), source(None), Some(warning))
         }
     }
 }
 
-pub(crate) fn save<T: Serialize + Clone>(file: &Path, entries: &[T]) -> Result<(), Error> {
+pub(crate) fn save<T: Serialize + Clone>(source: &Source, entries: &[T]) -> Result<(), Error> {
+    let file = &source.path;
     let shown = file.display().to_string();
+    if let Some(reason) = &source.unreadable {
+        return Err(Error::Io {
+            path: shown,
+            detail: format!("it could not be read ({reason}), so it is not written over"),
+        });
+    }
     let io = |e: std::io::Error| Error::io(&shown, e);
     let json = serde_json::to_vec_pretty(&StoreFile {
         version: STORE_VERSION,

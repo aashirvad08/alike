@@ -120,6 +120,29 @@ describe("EditorStore", () => {
     expect(tab(store, "README.md").dirty).toBe(false);
   });
 
+  it("saves one after the other when asked twice", async () => {
+    const { disk, store } = setup();
+    await store.open("src/main.py");
+    type(store, "src/main.py", "one\n");
+    const first = store.save("src/main.py");
+    type(store, "src/main.py", "two\n");
+    await Promise.all([first, store.save("src/main.py"), store.save("src/main.py")]);
+    expect(disk.files.get("src/main.py")!.text).toBe("print('hi')\none\ntwo\n");
+    expect(tab(store, "src/main.py")).toMatchObject({ dirty: false, disk: "synced", saving: false });
+  });
+
+  it("keeps what is typed while a changed file is read again", async () => {
+    const { disk, store } = setup();
+    await store.open("src/main.py");
+    disk.put("src/main.py", "from elsewhere\n");
+    const reconciled = store.diskChanged(["src/main.py"]);
+    await Promise.resolve();
+    type(store, "src/main.py", "typed\n");
+    await reconciled;
+    expect(store.stateOf("src/main.py")!.doc.toString()).toBe("print('hi')\ntyped\n");
+    expect(tab(store, "src/main.py")).toMatchObject({ dirty: true, disk: "changed" });
+  });
+
   it("keeps Windows line endings when saving", async () => {
     const { disk, store } = setup();
     disk.put("win.txt", "a\r\nb\r\n");

@@ -109,6 +109,8 @@ pub struct Changes {
     pub commits: u32,
     /// Some changes are not committed (untracked files included).
     pub uncommitted: bool,
+    /// Submodules are checked out: commits made in them go with the worktree.
+    pub submodules: bool,
     pub files: Vec<ChangedFile>,
     /// A unified diff of every change, new files included.
     pub diff: String,
@@ -121,13 +123,26 @@ const MAX_UNTRACKED_IN_DIFF: usize = 100;
 
 impl Git {
     /// Uses `program` with `env` (typically the user's login environment), minus
-    /// every `GIT_*` variable.
+    /// every `GIT_*` variable, and with Git's messages in English: one is read
+    /// (see [`Git::repository`]). The locale's character set stays.
     pub fn new(program: PathBuf, env: &[(String, String)]) -> Self {
         let mut env: Vec<(String, String)> = env
             .iter()
-            .filter(|(name, _)| !name.starts_with("GIT_"))
+            .filter(|(name, _)| {
+                !name.starts_with("GIT_") && name != "LANGUAGE" && name != "LC_MESSAGES"
+            })
             .cloned()
             .collect();
+        // `LC_ALL` would win over `LC_MESSAGES`, so it becomes the character
+        // set it named.
+        if let Some(at) = env.iter().position(|(name, _)| name == "LC_ALL") {
+            let (_, locale) = env.remove(at);
+            if !locale.is_empty() {
+                env.retain(|(name, _)| name != "LC_CTYPE");
+                env.push(("LC_CTYPE".into(), locale));
+            }
+        }
+        env.push(("LC_MESSAGES".into(), "C".into()));
         env.push(("GIT_TERMINAL_PROMPT".into(), "0".into()));
         // Status and diff must not take locks that would disturb the user's own
         // Git commands, or an agent's.
@@ -209,25 +224,101 @@ impl Git {
     }
 
     /// Removes the worktree at `path`. Unless `force`, Git refuses if it has
-    /// uncommitted changes. A worktree whose directory is already gone is pruned.
+    /// uncommitted changes. Of one whose directory is already gone, Git's record
+    /// goes: that record only, never another worktree's (`worktree prune` would
+    /// drop the user's own on a disk that is not mounted).
     pub fn remove_worktree(
         &self,
         repo: &Repository,
         path: &Path,
         force: bool,
     ) -> Result<(), Error> {
-        let shown = absolute(path)?;
-        if !path.exists() {
-            return self
-                .output(&repo.toplevel, &["worktree", "prune"])
-                .map(drop);
-        }
         let mut args = vec!["worktree", "remove"];
         if force {
             args.push("--force");
         }
-        args.push(shown);
-        self.output(&repo.toplevel, &args).map(drop)
+        args.push(absolute(path)?);
+        match self.output(&repo.toplevel, &args) {
+            Ok(_) => Ok(()),
+            // Gone, and its record with it.
+            Err(Error::Failed { .. })
+                if !path.exists() && !self.worktrees(repo)?.iter().any(|w| w.path == path) =>
+            {
+                Ok(())
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Removes a worktree that was not made whole, whatever state it is in: one
+    /// whose making was cut short is still locked ("initializing").
+    pub fn discard_worktree(&self, repo: &Repository, path: &Path) -> Result<(), Error> {
+        let shown = absolute(path)?;
+        self.output(
+            &repo.toplevel,
+            &["worktree", "remove", "--force", "--force", shown],
+        )
+        .map(drop)
+    }
+
+    /// Creates `branch` at `commit`.
+    pub fn create_branch(
+        &self,
+        repo: &Repository,
+        branch: &str,
+        commit: &str,
+    ) -> Result<(), Error> {
+        check_branch(branch)?;
+        check_commit(commit)?;
+        self.output(
+            &repo.toplevel,
+            &["branch", "--no-track", "--", branch, commit],
+        )
+        .map(drop)
+    }
+
+    /// Whether a branch, tag or remote branch has `commit`, so that it stays.
+    pub fn is_referenced(&self, repo: &Repository, commit: &str) -> Result<bool, Error> {
+        check_commit(commit)?;
+        let text = self.output(
+            &repo.toplevel,
+            &[
+                "for-each-ref",
+                "--count=1",
+                "--format=%(refname)",
+                "--contains",
+                commit,
+                "refs/heads",
+                "refs/tags",
+                "refs/remotes",
+            ],
+        )?;
+        Ok(!text.trim().is_empty())
+    }
+
+    /// Whether the worktree at `dir` has submodules of its own checked out:
+    /// their repositories are in its Git directory, and go with it.
+    pub fn has_submodules(&self, dir: &Path) -> Result<bool, Error> {
+        let git_dir = self.output(dir, &["rev-parse", "--absolute-git-dir"])?;
+        let modules = Path::new(git_dir.trim_end_matches('\n')).join("modules");
+        Ok(std::fs::read_dir(modules).is_ok_and(|mut entries| entries.next().is_some()))
+    }
+
+    /// Where `dir`'s HEAD is: its commit, and the branch it is on. `None` when
+    /// it has no commit (a new, empty branch).
+    pub fn head(&self, dir: &Path) -> Result<Option<(String, Option<String>)>, Error> {
+        let commit = match self.output(dir, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])
+        {
+            Ok(text) => text.trim().to_owned(),
+            Err(Error::Failed { .. }) => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let branch = self
+            .output(dir, &["symbolic-ref", "--short", "--quiet", "HEAD"])
+            .ok()
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        Ok(Some((commit, branch)))
     }
 
     /// Deletes a branch, even if it is not merged. Callers decide whether its
@@ -289,9 +380,20 @@ impl Git {
 
     /// Commits on `dir`'s HEAD that are not in `base`.
     pub fn commits_since(&self, dir: &Path, base: &str) -> Result<u32, Error> {
+        self.count_commits(dir, base, "HEAD")
+    }
+
+    /// Commits on `branch` that are not in `base`, whether or not a worktree
+    /// has it checked out.
+    pub fn commits_on(&self, repo: &Repository, branch: &str, base: &str) -> Result<u32, Error> {
+        check_branch(branch)?;
+        self.count_commits(&repo.toplevel, base, &format!("refs/heads/{branch}"))
+    }
+
+    fn count_commits(&self, dir: &Path, base: &str, tip: &str) -> Result<u32, Error> {
         check_commit(base)?;
-        let range = format!("{base}..HEAD");
-        let text = self.output(dir, &["rev-list", "--count", &range])?;
+        let range = format!("{base}..{tip}");
+        let text = self.output(dir, &["rev-list", "--count", &range, "--"])?;
         text.trim()
             .parse()
             .map_err(|_| Error::Invalid(format!("unexpected rev-list output: {text:?}")))
@@ -311,6 +413,7 @@ impl Git {
             .filter(|s| !s.is_empty());
         let commits = self.commits_since(dir, base)?;
         let uncommitted = !self.is_clean(dir)?;
+        let submodules = self.has_submodules(dir)?;
 
         let names = self.output(
             dir,
@@ -333,6 +436,7 @@ impl Git {
             from: None,
         }));
 
+        let mut missing = false;
         let (mut diff, mut truncated) = self.output_limited(
             dir,
             &[
@@ -340,6 +444,8 @@ impl Git {
                 "--no-ext-diff",
                 "--no-textconv",
                 "--no-color",
+                "--src-prefix=a/",
+                "--dst-prefix=b/",
                 "-M",
                 base,
                 "--",
@@ -350,28 +456,42 @@ impl Git {
                 break;
             }
             // Exits with 1 when there is a difference, which is always here.
-            let (patch, cut) = self.output_limited(
+            let patch = self.output_limited(
                 dir,
                 &[
                     "diff",
                     "--no-index",
                     "--no-ext-diff",
+                    "--no-textconv",
                     "--no-color",
+                    "--src-prefix=a/",
+                    "--dst-prefix=b/",
                     "--",
                     "/dev/null",
                     path,
                 ],
-            )?;
-            diff.push_str(&patch);
-            truncated = cut || diff.len() > MAX_OUTPUT_BYTES;
+            );
+            match patch {
+                Ok((patch, cut)) => {
+                    // Nothing for a file with something in it: a nested
+                    // repository, or a symlink to a folder.
+                    missing |= patch.is_empty();
+                    diff.push_str(&patch);
+                    truncated = cut || diff.len() > MAX_OUTPUT_BYTES;
+                }
+                // One file that cannot be read does not hide the others.
+                Err(Error::Failed { .. }) => missing = true,
+                Err(error) => return Err(error),
+            }
         }
-        truncated |= untracked.len() > MAX_UNTRACKED_IN_DIFF;
+        truncated |= missing || untracked.len() > MAX_UNTRACKED_IN_DIFF;
         Ok(Changes {
             head,
             branch,
             base: base.to_owned(),
             commits,
             uncommitted,
+            submodules,
             files,
             diff,
             truncated,

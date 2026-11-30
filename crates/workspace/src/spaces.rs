@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::Error;
-use crate::store::{Rooted, load, now, save};
+use crate::store::{Rooted, Source, load, now, save};
 
 /// The letters of an id after `ws-`: lowercase letters and digits that cannot be
 /// misread for one another (no `l`, `o`, `0` or `1`).
@@ -26,7 +26,7 @@ const ID_LETTERS: usize = 6;
 /// Every space opened so far.
 #[derive(Debug)]
 pub struct SpaceStore {
-    file: PathBuf,
+    file: Source,
     entries: Vec<SpaceEntry>,
 }
 
@@ -127,7 +127,7 @@ impl SpaceStore {
     /// one. Entries with a malformed id, or a root or id seen before, are dropped,
     /// and so are malformed add-on ids.
     pub fn load(file: PathBuf) -> (Self, Option<String>) {
-        let (loaded, warning) = load::<SpaceEntry>(&file);
+        let (loaded, file, warning) = load::<SpaceEntry>(file);
         let mut entries: Vec<SpaceEntry> = Vec::with_capacity(loaded.len());
         for mut entry in loaded {
             if !is_space_id(&entry.id)
@@ -142,6 +142,16 @@ impl SpaceStore {
             entries.push(entry);
         }
         (Self { file, entries }, warning)
+    }
+
+    /// Reads the file again: another x8ai may have changed it. Keeps what is
+    /// held when it cannot be read; returns the warning.
+    pub fn reload(&mut self) -> Option<String> {
+        let (read, warning) = Self::load(self.file.path.clone());
+        if read.file.unreadable.is_none() {
+            *self = read;
+        }
+        warning
     }
 
     /// The space of `root` (`None`: no folder), if it has an id yet.

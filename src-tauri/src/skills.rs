@@ -39,8 +39,12 @@ impl Skills {
     /// Built-in skills, then the user's.
     pub(crate) fn skills(&self) -> Vec<Skill> {
         lock(&self.registry)
-            .as_ref()
-            .map_or_else(x8ai_skills::builtin, SkillRegistry::skills)
+            .as_mut()
+            .map_or_else(x8ai_skills::builtin, |registry| {
+                // As the file is now: `x8ai` changes it too.
+                registry.reload();
+                registry.skills()
+            })
     }
 
     /// Each skill and which agents can take it, as their adapters say.
@@ -100,6 +104,7 @@ impl Skills {
         let registry = registry.as_mut().ok_or_else(|| {
             CommandError::new(ErrorCode::Internal, "the skill registry is unavailable")
         })?;
+        registry.reload();
         f(registry).map_err(skill_error)
     }
 }

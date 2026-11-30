@@ -181,3 +181,49 @@ fn empty_queries_find_nothing() {
             .is_empty()
     );
 }
+
+/// A `.gitignore` above the repository is not its own: dotfiles kept in a
+/// repository of the home folder often ignore everything there.
+#[test]
+fn a_gitignore_above_the_project_hides_nothing_in_it() {
+    for repository in [false, true] {
+        let (temp, root, workspace) = project();
+        fs::write(temp.path().join(".gitignore"), "*\n").unwrap();
+        fs::write(root.join(".gitignore"), "src/skipped.py\n").unwrap();
+        fs::write(root.join("src/skipped.py"), "Needle\n").unwrap();
+        if repository {
+            fs::create_dir(root.join(".git")).unwrap();
+        }
+        let found = search(&workspace, "Needle", true, SearchLimits::default());
+        assert_eq!(paths(&found), ["src/main.py"], "repository: {repository}");
+        // A folder inside the repository still has the repository's own.
+        if repository {
+            fs::write(root.join(".gitignore"), "src/main.py\n").unwrap();
+            let inside = Workspace::open(&root.join("src")).unwrap();
+            let found = search(&inside, "Needle", true, SearchLimits::default());
+            assert_eq!(paths(&found), ["skipped.py"]);
+        }
+    }
+}
+
+#[test]
+fn a_byte_order_mark_is_part_of_the_first_line_as_in_the_editor() {
+    let (_t, root, workspace) = project();
+    fs::write(root.join("bom.txt"), "\u{feff}ab Findme\n").unwrap();
+    let utf16: Vec<u8> = "\u{feff}Findme\n"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    fs::write(root.join("utf16.txt"), utf16).unwrap();
+    let found = search(&workspace, "Findme", true, SearchLimits::default());
+    assert_eq!(paths(&found), ["bom.txt"]);
+    let text = workspace.read_text("bom.txt").unwrap().text;
+    let line = text.lines().next().unwrap();
+    let shown = &found.files[0].1[0];
+    assert_eq!(shown.line, 1);
+    assert_eq!(
+        line.encode_utf16().position(|c| c == u16::from(b'F')),
+        Some(shown.column as usize),
+        "{shown:?}"
+    );
+}

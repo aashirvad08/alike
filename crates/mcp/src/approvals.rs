@@ -12,7 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use x8ai_core::mcp::McpEnvVar;
 
-use crate::files::{read_json, write_private};
+use crate::files::{Source, read_json, write_private};
 
 /// What an approval covers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,13 +61,13 @@ const VERSION: u32 = 1;
 
 #[derive(Debug)]
 pub struct Approvals {
-    file: PathBuf,
+    file: Source,
     entries: Vec<Entry>,
 }
 
 impl Approvals {
     pub fn load(file: PathBuf) -> (Self, Option<String>) {
-        let (parsed, warning) = read_json::<File>(&file);
+        let (parsed, file, warning) = read_json::<File>(file);
         let mut entries = match parsed {
             Some(parsed) if parsed.version == VERSION => parsed.workspaces,
             _ => Vec::new(),
@@ -81,6 +81,16 @@ impl Approvals {
             });
         }
         (Self { file, entries }, warning)
+    }
+
+    /// Reads the file again: another x8ai may have changed it. Keeps what is
+    /// held when it cannot be read; returns the warning.
+    pub fn reload(&mut self) -> Option<String> {
+        let (read, warning) = Self::load(self.file.path.clone());
+        if read.file.unreadable.is_none() {
+            *self = read;
+        }
+        warning
     }
 
     /// Whether exactly this configuration of `server` is approved in `root`.

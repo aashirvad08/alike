@@ -19,6 +19,7 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 use x8ai_core::app::AppEvent;
 
+use crate::addons::Addons;
 use crate::agents::Agents;
 use crate::terminal::Terminals;
 use crate::workspace::Workspaces;
@@ -62,6 +63,7 @@ pub fn must_ask(app: &AppHandle) -> bool {
         && state.lock_events().is_some()
         && (state.unsaved.load(Ordering::SeqCst)
             || app.state::<Terminals>().any_busy()
+            || app.state::<Addons>().any_installing()
             || app.state::<Agents>().any_running())
 }
 

@@ -105,7 +105,11 @@ fn main() -> ExitCode {
         _ => {}
     }
     let mut folder = None;
-    for arg in std::env::args().skip(1) {
+    for arg in std::env::args_os().skip(1) {
+        let Ok(arg) = arg.into_string() else {
+            eprintln!("x8ai: an argument is not valid UTF-8.");
+            return ExitCode::from(2);
+        };
         match arg.as_str() {
             "-h" | "--help" => {
                 print!("{HELP}");

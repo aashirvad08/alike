@@ -678,3 +678,65 @@ fn a_run_ends_when_its_agent_process_is_gone_however_it_ended() {
     assert!(runtime.states(1).is_empty(), "the run is over");
     assert!(!run_dir.exists(), "its sockets are gone");
 }
+
+/// A server that answers, and does not end when its stdin does.
+const STUBBORN: &str = r#"#!/bin/sh
+trap '' TERM
+echo $$ > "$1/pid.$$"
+while read -r line; do echo '{"jsonrpc":"2.0","id":0,"result":{"pid":'$$'}}'; done
+while :; do sleep 0.05; done
+"#;
+
+fn stubborn(f: &Fixture) -> McpServer {
+    fs::write(f.root.join("bin/echo-server"), STUBBORN).unwrap();
+    server("stubborn", &[&f.out_arg()], None)
+}
+
+#[test]
+fn the_agent_can_connect_again_to_a_server_that_does_not_end_by_itself() {
+    let mut f = fixture();
+    let runtime = f.runtime(Limits {
+        stop_grace: Duration::from_millis(200),
+        ..Limits::default()
+    });
+    let server = stubborn(&f);
+    let sockets = f.start(&runtime, 1, &[server]);
+    runtime.set_owner(1, me());
+    let mut first = connect(&sockets[0]);
+    first.ask(INITIALIZE).expect("an answer");
+    let pid = f.wait_for_pid();
+    drop(first);
+
+    // At once: the one before is still ending.
+    let mut second = connect(&sockets[0]);
+    let answer = second.ask(INITIALIZE).expect("an answer again");
+    assert!(!answer.contains(&format!("\"pid\":{pid}")), "{answer}");
+    assert!(gone_within(pid, Duration::from_secs(1)), "{pid} still runs");
+    runtime.stop_all();
+}
+
+#[test]
+fn connecting_twice_at_once_starts_one_server_which_stops_with_the_run() {
+    for _ in 0..5 {
+        let mut f = fixture();
+        let runtime = f.runtime(Limits {
+            stop_grace: Duration::from_millis(100),
+            ..Limits::default()
+        });
+        let server = stubborn(&f);
+        let sockets = f.start(&runtime, 1, &[server]);
+        // Both wait for the agent's process to be known, and go on together.
+        let clients = [connect(&sockets[0]), connect(&sockets[0])];
+        std::thread::sleep(Duration::from_millis(150));
+        runtime.set_owner(1, me());
+        f.wait_for_pid();
+        std::thread::sleep(Duration::from_millis(300));
+        let pids = f.pids("pid.");
+        assert_eq!(pids.len(), 1, "{pids:?}");
+        runtime.stop_all();
+        for pid in f.pids("pid.") {
+            assert!(gone_within(pid, Duration::from_secs(2)), "{pid} still runs");
+        }
+        drop(clients);
+    }
+}

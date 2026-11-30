@@ -599,8 +599,11 @@ export class Workbench
       return;
     }
     this.picker.showFiles(null);
+    const shown = this.#shown;
     try {
       const list = await this.#native.listFiles();
+      // Another folder is open now: these are not its files.
+      if (this.#shown !== shown) return;
       this.#files = list;
       if (this.picker.get()?.kind === "files") this.picker.showFiles(list.paths, list.truncated);
     } catch (error) {
@@ -723,14 +726,15 @@ export class Workbench
 
   /**
    * What closing these panes would end: running agents (always worth asking
-   * about), and shells running a program besides the shell itself. A session that
-   * is gone counts as idle.
+   * about), shells running a program besides the shell itself, and installs. A
+   * session that is gone counts as idle.
    */
   async #busy(panes: readonly TerminalPane[]): Promise<{ agents: string[]; programs: number }> {
     const agents = panes.flatMap((pane) => (pane.kind.type === "agent" && pane.running ? [pane.kind.name] : []));
     const shells = panes.filter((pane) => pane.kind.type === "shell" && pane.session !== null);
     const busy = await Promise.all(shells.map((pane) => this.#native.isTerminalBusy(pane.session!).catch(() => false)));
-    return { agents, programs: busy.filter(Boolean).length };
+    const installs = panes.filter((pane) => pane.kind.type === "install" && pane.running);
+    return { agents, programs: busy.filter(Boolean).length + installs.length };
   }
 
   // Models
@@ -895,6 +899,8 @@ export class Workbench
     // Chosen again while the changes were read: that composition wins.
     const now = this.share.get();
     if (!now || now.sources !== sources || now.parts !== parts || now.note !== note) return;
+    // Typed into meanwhile: the user's text wins.
+    if (now.text !== state.text) return;
     const text = composeContext(
       sources.flatMap((id) => {
         const session = this.agents.session(id);
@@ -1029,6 +1035,7 @@ export class Workbench
 
   async #addAddon(id: string): Promise<void> {
     const name = this.addons.find(id)?.name ?? id;
+    const space = this.addons.get().list?.space.id ?? null;
     this.addons.setBusy(id, true);
     try {
       const result = await this.#native.addAddon(id);
@@ -1046,7 +1053,7 @@ export class Workbench
         case "install":
           // Its tab shows the install; the add-on is added when it ends well.
           this.layout.setTerminalVisible(true);
-          this.terminals.add({ type: "install", token: result.token, addon: id, name: result.name });
+          this.terminals.add({ type: "install", token: result.token, addon: id, name: result.name, space });
           break;
         case "cancelled":
           break;
@@ -1108,9 +1115,18 @@ export class Workbench
     for (const pane of this.terminals.get().panes.values()) {
       if (pane.kind.type !== "install" || !pane.ending || this.#installsEnded.has(pane.key)) continue;
       this.#installsEnded.add(pane.key);
-      const { name, addon } = pane.kind;
+      const { name, addon, space: target } = pane.kind;
       const ok = pane.ending.type === "exited" && pane.ending.exit.code === 0 && !pane.ending.exit.signal;
-      void this.addons.load(true).then(() => {
+      void this.addons.load(true).then(async () => {
+        // Another space is open now: the add-on is in the one it was for.
+        if (ok && target !== null && this.addons.get().list?.space.id !== target) {
+          const spaces = await this.#native.listSpaces().catch(() => []);
+          const other = spaces.find((s) => s.id === target);
+          if (other?.addons.includes(addon)) {
+            this.notifications.info(`${name} is installed and added to ${other.name}.`);
+            return;
+          }
+        }
         const status = this.addons.find(addon);
         const space = this.addons.get().list?.space.name ?? "this space";
         if (ok && status?.added) {
@@ -1493,8 +1509,7 @@ export class Workbench
       this.notifications.error(`Could not stop ${session.name}: ${messageOf(error)}`);
       return false;
     }
-    await this.#paneEnded(id);
-    await this.agents.loadSessions();
+    await this.#agentEnded(id);
     return true;
   }
 
@@ -1509,10 +1524,22 @@ export class Workbench
     await this.#openAgentTerminal(id);
   }
 
-  /** Waits (briefly) until the session's pane reports its agent has ended. */
-  async #paneEnded(id: number): Promise<void> {
-    const ended = () => !this.terminals.paneOfSession(id)?.running;
-    for (let i = 0; i < 50 && !ended(); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+  /**
+   * Waits (briefly) until a stopped agent has ended, and marks its pane so: its
+   * terminal was closed, and a closed one reports no exit.
+   */
+  async #agentEnded(id: number): Promise<void> {
+    for (let i = 0; i < 50; i++) {
+      await this.agents.loadSessions();
+      const state = this.agents.session(id)?.state;
+      if (state?.state !== "running") {
+        const pane = this.terminals.paneOfSession(id);
+        const exit = state?.state === "exited" ? state.exit : { code: 0, signal: null };
+        if (pane?.running) this.terminals.ended(pane.key, { type: "exited", exit });
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
   }
 
   showAgentChanges(id: number): void {
@@ -1587,23 +1614,26 @@ export class Workbench
       }
     }
     const uncommitted = changes?.uncommitted ?? false;
+    const submodules = changes?.submodules ?? false;
+    const discard = uncommitted || submodules;
     const lines = [
       session.worktree ? `The worktree at ${session.worktree.path} is deleted.` : "The session is forgotten; your folder is not changed.",
-      ...(changes && changes.commits > 0 ? [`The branch ${session.worktree?.branch} and its ${changes.commits} commit${changes.commits === 1 ? "" : "s"} are kept.`] : []),
-      ...(changes && uncommitted ? ["Changes that were not committed are lost."] : []),
+      ...(changes && changes.commits > 0 ? [`The branch ${changes.branch ?? session.worktree?.branch} and its ${changes.commits} commit${changes.commits === 1 ? "" : "s"} are kept.`] : []),
+      ...(uncommitted ? ["Changes that were not committed are lost."] : []),
+      ...(submodules ? ["It has Git submodules: commits made inside them are lost too."] : []),
     ];
     const choice = await this.dialogs.ask({
       title: session.worktree ? `Remove ${session.name}'s workspace?` : `Remove ${session.name}'s session?`,
       message: lines.join(" "),
       buttons: [
-        { label: uncommitted ? "Discard and Remove" : "Remove", value: "remove", role: "destructive" },
+        { label: discard ? "Discard and Remove" : "Remove", value: "remove", role: "destructive" },
         { label: "Cancel", value: "cancel" },
       ],
       cancel: "cancel",
     });
     if (choice !== "remove") return;
     try {
-      const removal = await this.#native.removeAgentSession(id, uncommitted);
+      const removal = await this.#native.removeAgentSession(id, discard);
       const pane = this.terminals.paneOfSession(id);
       if (pane) this.terminals.closePane(pane.key);
       this.editor.get().tabs.filter((t) => t.path.startsWith(`/agent/${id}/`)).forEach((t) => this.editor.close(t.path));
