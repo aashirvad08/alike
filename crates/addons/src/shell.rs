@@ -173,6 +173,7 @@ mod tests {
         Mac {
             home: "/Users/me".into(),
             path: Some(bin.display().to_string()),
+            config_home: None,
         }
     }
 
@@ -271,6 +272,7 @@ mod tests {
             &Mac {
                 home: home.clone(),
                 path: None,
+                config_home: None,
             },
             None,
         );
@@ -338,6 +340,7 @@ mod tests {
             &Mac {
                 home: home.clone(),
                 path: None,
+                config_home: None,
             },
             Some(&off),
         );
@@ -398,6 +401,7 @@ mod tests {
             &Mac {
                 home: home.clone(),
                 path: None,
+                config_home: None,
             },
             Some(&off),
         );

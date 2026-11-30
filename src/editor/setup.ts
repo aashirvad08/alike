@@ -9,7 +9,7 @@ import {
 } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
-import { Compartment, EditorState, type Extension } from "@codemirror/state";
+import { Compartment, EditorState, type Extension, Text, type TransactionSpec } from "@codemirror/state";
 import {
   crosshairCursor,
   drawSelection,
@@ -29,6 +29,10 @@ import { editorTheme, highlightStyle } from "./theme";
 export const MAX_HIGHLIGHT_CHARS = 2 * 1024 * 1024;
 
 const language = new Compartment();
+/** The line separator: CRLF for a Windows file, else CodeMirror's default. */
+const separator = new Compartment();
+/** Read-only for a while, whatever the tab is otherwise. */
+const frozen = new Compartment();
 
 // Deliberately no autocompletion, linting or language intelligence: syntax
 // highlighting only (Phase 2). Search is CodeMirror's panel: Cmd+F, Cmd+G, Cmd+Alt+F.
@@ -59,18 +63,44 @@ const extensions: Extension = [
  * selection and folds survive switching tabs. Windows line endings are kept: a
  * file whose first line break is CRLF is edited and saved with CRLF.
  */
-export function createEditorState(text: string, { readOnly = false } = {}): EditorState {
-  const firstBreak = text.indexOf("\n");
-  const crlf = firstBreak > 0 && text[firstBreak - 1] === "\r";
+export function createEditorState(text: string, { readOnly = false, frozen: isFrozen = false } = {}): EditorState {
   return EditorState.create({
     doc: text,
     extensions: [
+      frozen.of(isFrozen ? EditorState.readOnly.of(true) : []),
       extensions,
       language.of([]),
-      crlf ? EditorState.lineSeparator.of("\r\n") : [],
+      separator.of(separatorFor(text)),
       readOnly ? EditorState.readOnly.of(true) : [],
     ],
   });
+}
+
+/**
+ * Replaces the whole text with `text`, taking its line endings too, so a file
+ * whose line endings changed on disk is saved with the new ones.
+ */
+export function replaceText(state: EditorState, text: string): TransactionSpec {
+  const crlf = usesCrlf(text);
+  return {
+    // Split here, as the new state will: the old one would split by its own separator.
+    changes: { from: 0, to: state.doc.length, insert: Text.of(text.split(crlf ? "\r\n" : /\r\n?|\n/)) },
+    effects: separator.reconfigure(separatorFor(text)),
+  };
+}
+
+/** Stops the state being edited, or lets it be again (as it was made). */
+export function setFrozen(on: boolean) {
+  return frozen.reconfigure(on ? EditorState.readOnly.of(true) : []);
+}
+
+function usesCrlf(text: string): boolean {
+  const firstBreak = text.indexOf("\n");
+  return firstBreak > 0 && text[firstBreak - 1] === "\r";
+}
+
+function separatorFor(text: string): Extension {
+  return usesCrlf(text) ? EditorState.lineSeparator.of("\r\n") : [];
 }
 
 /** The document's full text, with its own line separator. */

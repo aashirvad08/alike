@@ -597,6 +597,19 @@ describe("Workbench", () => {
     expect(workbench.editor.get().tabs[0]).toMatchObject({ path: "src/app.py", name: "app.py" });
   });
 
+  it("won't rename onto a deleted file whose tab has unsaved changes", async () => {
+    const { workbench, state } = await opened();
+    workbench.openFile("README.md");
+    await settle();
+    type(workbench, "README.md", "unsaved ");
+    state.files.delete("README.md");
+    state.files.set("other.md", { text: "", version: 3 });
+    expect(await workbench.rename("other.md", "README.md")).toBe(false);
+    expect(workbench.notifications.get().at(-1)!.message).toContain("unsaved changes");
+    expect(state.calls).not.toContain("rename other.md README.md");
+    expect(workbench.editor.stateOf("README.md")!.doc.toString()).toBe("unsaved # readme\n");
+  });
+
   it("moves deleted entries to the Trash only after confirming", async () => {
     const { workbench, state } = await opened();
     workbench.openFile("README.md");
@@ -684,6 +697,49 @@ describe("Workbench workspaces", () => {
     expect(workbench.notifications.get().at(-1)!.message).toContain("no longer exists");
     expect(workbench.recent.get().map((w) => w.root)).toEqual(["/Users/me/project"]);
     expect(workbench.workspace.get()?.root).toBe("/Users/me/project");
+  });
+
+  it("lets nothing be typed or saved while another folder opens", async () => {
+    const { native, state } = fakeNative();
+    const workbench = new Workbench(native);
+    await workbench.start();
+    await workbench.openFolder();
+    await settle();
+    workbench.openFile("README.md");
+    await settle();
+    state.recent.push({ id: null, root: "/Users/me/other", name: "other", available: true });
+    const reopen = native.openRecentWorkspace;
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => (finish = resolve));
+    native.openRecentWorkspace = async (root, listener) => {
+      await gate;
+      return reopen(root, listener);
+    };
+
+    workbench.openRecent("/Users/me/other");
+    await settle();
+    expect(workbench.editor.stateOf("README.md")!.readOnly).toBe(true);
+    workbench.save("README.md");
+    await settle();
+    expect(state.calls.filter((c) => c.startsWith("write"))).toEqual([]);
+
+    finish();
+    await settle();
+    await settle();
+    expect(workbench.workspace.get()?.root).toBe("/Users/me/other");
+    expect(workbench.editor.get().tabs).toEqual([]);
+  });
+
+  it("lets the open files be edited again when opening another folder fails", async () => {
+    const { workbench, state } = await opened();
+    workbench.openFile("README.md");
+    await settle();
+    state.recent.push({ id: null, root: "/Users/me/old", name: "old", available: false });
+    workbench.openRecent("/Users/me/old");
+    await settle();
+    await settle();
+    expect(workbench.workspace.get()?.root).toBe("/Users/me/project");
+    expect(workbench.editor.stateOf("README.md")!.readOnly).toBe(false);
   });
 
   it("forgets a recent folder", async () => {

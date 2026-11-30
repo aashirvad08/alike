@@ -273,8 +273,14 @@ fn welcome(frame: &mut Frame<'_>, app: &App) {
     }
     let prompt_y = y + u16::from(roomy);
     let caret = Span::styled("  ›  ", Style::new().fg(theme.highlight()));
+    // Typed text starts 6 columns in.
+    let (shown, shown_caret) = scrolled(
+        app.line.text(),
+        app.line.caret_column(),
+        usize::from(width.saturating_sub(6)),
+    );
     let prompt = if typed {
-        Line::from(vec![caret, Span::raw(app.line.text().to_owned())])
+        Line::from(vec![caret, Span::raw(shown.to_owned())])
     } else if let Some((name, _)) = app.here_shown() {
         Line::from(vec![
             caret,
@@ -391,7 +397,7 @@ fn welcome(frame: &mut Frame<'_>, app: &App) {
     }
 
     if app.question.is_none() && app.dialog.is_none() {
-        let caret = u16::try_from(app.line.caret_column() + 6).unwrap_or(u16::MAX);
+        let caret = u16::try_from(shown_caret + 6).unwrap_or(u16::MAX);
         if caret < width && fits(prompt_y, 1) {
             frame.set_cursor_position(Position::new(x + caret, prompt_y));
         }
@@ -1392,6 +1398,10 @@ fn form_box(frame: &mut Frame<'_>, app: &App, form: &Form) {
         lines.push(Line::raw(""));
     }
     let input = Style::new().bg(theme.bg()).fg(theme.text());
+    // What an input shows of its text: the box is as wide whatever it holds,
+    // less the bar in front.
+    let (_, inner) = dialog_rect(frame.area(), frame.area().height, FORM_WIDTH);
+    let room = usize::from(inner.width).saturating_sub(2);
     let mut caret = None;
     let mut inputs = Vec::new();
     for (index, field) in form.fields.iter().enumerate() {
@@ -1429,26 +1439,15 @@ fn form_box(frame: &mut Frame<'_>, app: &App, form: &Form) {
                 }
                 Line::from(spans)
             }
-            FieldKind::Secret => Line::from(vec![
-                bar,
-                Span::styled("•".repeat(field.line.text().chars().count()), input),
-            ]),
-            FieldKind::Text => {
-                Line::from(vec![bar, Span::styled(field.line.text().to_owned(), input)])
+            FieldKind::Secret | FieldKind::Text => {
+                let (text, column) = typed_field(field);
+                let (text, column) = scrolled(&text, column, room);
+                if focused {
+                    caret = Some((lines.len(), column + 2));
+                }
+                Line::from(vec![bar, Span::styled(text.to_owned(), input)])
             }
         };
-        if focused && !matches!(field.kind, FieldKind::Choice(..)) {
-            let column = match field.kind {
-                FieldKind::Secret => field
-                    .line
-                    .text()
-                    .chars()
-                    .count()
-                    .min(field.line.caret_column()),
-                _ => field.line.caret_column(),
-            };
-            caret = Some((lines.len(), column + 2));
-        }
         if !matches!(field.kind, FieldKind::Choice(..)) {
             inputs.push(lines.len());
         }
@@ -1481,7 +1480,7 @@ fn form_box(frame: &mut Frame<'_>, app: &App, form: &Form) {
     footer.push(Span::raw("  "));
     footer.extend(primary(theme, "enter", "save"));
     lines.push(Line::from(footer).alignment(Alignment::Right));
-    let inner = dialog(frame, theme, lines.clone(), 72);
+    let inner = dialog(frame, theme, lines.clone(), FORM_WIDTH);
     let top_of = |line: usize| -> u16 { total_rows(&lines[..line], inner.width) };
     // Each input fills its row, as a text field does.
     for line in inputs {
@@ -1498,6 +1497,38 @@ fn form_box(frame: &mut Frame<'_>, app: &App, form: &Form) {
             frame.set_cursor_position(Position::new(x, y));
         }
     }
+}
+
+/// How wide a form's box is at most.
+const FORM_WIDTH: u16 = 72;
+
+/// A text field as shown, a secret as dots, and how far into it the caret is.
+fn typed_field(field: &crate::dialog::Field) -> (String, usize) {
+    match field.kind {
+        FieldKind::Secret => {
+            let count = field.line.text().chars().count();
+            ("•".repeat(count), count.min(field.line.caret_column()))
+        }
+        _ => (field.line.text().to_owned(), field.line.caret_column()),
+    }
+}
+
+/// What of `text` shows in `width` columns with the caret `caret` columns into
+/// it, and where the caret is then: scrolled just enough that the caret, and a
+/// cell for it after the text, stay in view.
+fn scrolled(text: &str, caret: usize, width: usize) -> (&str, usize) {
+    let width = width.max(1);
+    if caret < width {
+        return (text, caret);
+    }
+    let hide = caret + 1 - width;
+    for (at, _) in text.char_indices() {
+        let hidden = text[..at].width();
+        if hidden >= hide {
+            return (&text[at..], caret - hidden);
+        }
+    }
+    ("", caret.saturating_sub(text.width()))
 }
 
 /// A picker: one of a list, or several ticked.
@@ -1789,6 +1820,36 @@ mod tests {
 
     /// Whatever the window's size, nothing is drawn outside it (a panic there
     /// ends every space's programs).
+    #[test]
+    fn long_text_scrolls_to_keep_the_caret_in_view() {
+        assert_eq!(scrolled("short", 5, 10), ("short", 5));
+        assert_eq!(scrolled("0123456789abc", 13, 10), ("456789abc", 9));
+        assert_eq!(scrolled("0123456789abc", 2, 10), ("0123456789abc", 2));
+        // A wide character is hidden whole.
+        assert_eq!(scrolled("日本語の文", 10, 6), ("の文", 4));
+        assert_eq!(scrolled("", 0, 0), ("", 0));
+    }
+
+    #[test]
+    fn the_end_of_a_long_command_line_and_its_caret_show() {
+        let (_temp, mut app) = app((60, 24));
+        let typed = format!("/cd ~/{}/the-end", "very-long-folder-name/".repeat(6));
+        app.line.set(&typed);
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(60, 24)).unwrap();
+        terminal.draw(|frame| draw(frame, &app)).unwrap();
+        let cursor = terminal.get_cursor_position().unwrap();
+        assert!(cursor.x < 60, "{cursor:?}");
+        let row: String = (0..60)
+            .map(|x| {
+                terminal.backend().buffer()[(x, cursor.y)]
+                    .symbol()
+                    .to_owned()
+            })
+            .collect();
+        assert!(row.trim_end().ends_with("/the-end"), "{row:?}");
+    }
+
     #[test]
     fn every_window_size_can_be_drawn() {
         let (_temp, mut app) = app((80, 24));

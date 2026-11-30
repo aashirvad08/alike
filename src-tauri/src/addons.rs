@@ -64,6 +64,7 @@ fn mac(app: &AppHandle, refresh: bool) -> Mac {
     Mac {
         home: home(),
         path: var(&environment.vars, "PATH").map(str::to_owned),
+        config_home: var(&environment.vars, "XDG_CONFIG_HOME").map(str::to_owned),
     }
 }
 
@@ -340,14 +341,14 @@ pub async fn addon_remove(id: String, app: AppHandle) -> Result<AddonList, Comma
 }
 
 /// Every space with an id: the one with no folder first.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn space_list(workspaces: State<'_, Workspaces>) -> Vec<SpaceInfo> {
     workspaces.spaces().iter().map(space_info).collect()
 }
 
 /// Gives another space add-ons of the open one (`/share`): they are added to
 /// what it has. Only add-ons the open space has can be shared.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn space_share(
     to: String,
     addons: Vec<String>,

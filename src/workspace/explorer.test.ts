@@ -43,6 +43,27 @@ describe("Explorer", () => {
     expect(reads).toEqual([""]);
   });
 
+  it("drops a listing of the folder open before", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const trees: Record<string, DirEntry[]>[] = [tree, { "": [file("other.txt")] }];
+    let open = 0;
+    const explorer = new Explorer({
+      listDir: async (path: string) => {
+        const listing = trees[open]![path]!;
+        if (open === 0) await gate;
+        return listing;
+      },
+    });
+    explorer.reset(true);
+    open = 1;
+    explorer.reset(true);
+    await settle();
+    release();
+    await settle();
+    expect(labels(explorer)).toEqual(["other.txt"]);
+  });
+
   it("loads a directory the first time it is expanded", async () => {
     const { explorer, reads } = setup(tree);
     explorer.reset(true);

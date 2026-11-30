@@ -825,7 +825,7 @@ fn request_approval(
 }
 
 /// Forgets `agent`'s approval in the open workspace. Running sessions continue.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn agent_revoke(
     agent: String,
     agents: State<'_, Agents>,

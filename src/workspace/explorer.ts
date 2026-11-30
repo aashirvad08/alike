@@ -36,6 +36,8 @@ const EMPTY: ExplorerSnapshot = { listings: new Map(), expanded: new Set(), sele
  */
 export class Explorer extends Store<ExplorerSnapshot> {
   readonly #native: Pick<WorkspaceApi, "listDir">;
+  /** Which workspace is listed: a listing that arrives after a `reset` is of the one before. */
+  #generation = 0;
 
   constructor(native: Pick<WorkspaceApi, "listDir">) {
     super(EMPTY);
@@ -44,17 +46,21 @@ export class Explorer extends Store<ExplorerSnapshot> {
 
   /** Starts over for a newly opened workspace (or none). */
   reset(open: boolean): void {
+    this.#generation += 1;
     this.set(open ? { ...EMPTY, expanded: new Set([""]) } : EMPTY);
     if (open) void this.load("");
   }
 
   /** Lists `dir` again. A directory that has disappeared is forgotten. */
   async load(dir: string): Promise<void> {
+    const generation = this.#generation;
     if (!this.get().listings.has(dir)) this.#setListing(dir, { entries: null, error: null });
     try {
       const entries = await this.#native.listDir(dir);
+      if (generation !== this.#generation) return;
       if (this.get().listings.has(dir)) this.#setListing(dir, { entries, error: null });
     } catch (error) {
+      if (generation !== this.#generation) return;
       const { code, message } = error as { code?: string; message?: string };
       if (code === "notFound" && dir !== "") {
         this.removed(dir);

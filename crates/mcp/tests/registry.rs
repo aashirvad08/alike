@@ -178,6 +178,30 @@ fn a_server_can_be_edited_disabled_and_removed_and_keeps_its_id() {
 }
 
 #[test]
+fn a_removed_servers_id_is_never_given_to_another() {
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("mcp-servers.json");
+    let (mut registry, _) = Registry::load(file.clone());
+    let first = registry
+        .add(&stdio("GitHub", McpScopeKind::Global), None)
+        .unwrap();
+    registry.remove(first.id.as_str()).unwrap();
+    let again = registry
+        .add(&stdio("GitHub", McpScopeKind::Global), None)
+        .unwrap();
+    assert_eq!(again.id.as_str(), "github-2");
+
+    // Not even by another x8ai, or after a restart.
+    let (mut reloaded, warnings) = Registry::load(file);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    reloaded.remove("github-2").unwrap();
+    let third = reloaded
+        .add(&stdio("GitHub", McpScopeKind::Global), None)
+        .unwrap();
+    assert_eq!(third.id.as_str(), "github-3");
+}
+
+#[test]
 fn invalid_servers_are_refused_before_anything_is_stored() {
     let temp = tempfile::tempdir().unwrap();
     let file = temp.path().join("mcp-servers.json");

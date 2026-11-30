@@ -369,7 +369,7 @@ pub async fn workspace_create(
 
 /// Closes the open folder: its agents stop, as when another folder opens, and
 /// new terminals start in the home folder. Shells already open stay.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn workspace_close(
     workspaces: State<'_, Workspaces>,
     agents: State<'_, Agents>,
@@ -453,7 +453,7 @@ pub async fn workspace_open_recent(
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn workspace_recent(
     workspaces: State<'_, Workspaces>,
 ) -> Result<Vec<RecentWorkspace>, CommandError> {
@@ -473,7 +473,7 @@ pub fn workspace_recent(
 }
 
 /// Removes a folder from the recent list. Its trust is not changed.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn workspace_forget_recent(
     root: String,
     workspaces: State<'_, Workspaces>,

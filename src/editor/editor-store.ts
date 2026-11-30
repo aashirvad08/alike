@@ -1,10 +1,10 @@
-import type { EditorState, Text } from "@codemirror/state";
+import type { EditorState, Text, TransactionSpec } from "@codemirror/state";
 
 import type { FileVersion } from "../contracts/generated/FileVersion";
 import { basename, isWithin, rebase } from "../lib/paths";
 import { Store } from "../lib/store";
 import type { WorkspaceApi } from "../native";
-import { createEditorState, textOf } from "./setup";
+import { createEditorState, replaceText, setFrozen, textOf } from "./setup";
 
 /** How the tab relates to the file on disk. */
 export type DiskStatus =
@@ -64,6 +64,15 @@ export class EditorStore extends Store<EditorSnapshot> {
   /** Saves under way, by path. */
   readonly #saves = new Map<string, Promise<void>>();
   readonly #opening = new Map<string, Promise<void>>();
+  /**
+   * Which workspace's files the tabs are: changes with each `closeAll`. A read
+   * or save that ends after it belongs to the folder before, and is dropped.
+   */
+  #generation = 0;
+  /** No edits or saves while another folder opens: they would be lost, or go to it. */
+  #frozen = false;
+  /** The view, which changes the tab it shows through its own transactions (see `attachView`). */
+  #view: ((path: string, spec: TransactionSpec) => boolean) | null = null;
 
   constructor(native: EditorNative) {
     super({ tabs: [], active: null, revision: 0, reveal: 0 });
@@ -92,19 +101,24 @@ export class EditorStore extends Store<EditorSnapshot> {
     }
     let opening = this.#opening.get(path);
     if (!opening) {
-      opening = this.#read(path).finally(() => this.#opening.delete(path));
-      this.#opening.set(path, opening);
+      const read: Promise<void> = this.#read(path).finally(() => {
+        if (this.#opening.get(path) === read) this.#opening.delete(path);
+      });
+      this.#opening.set(path, read);
+      opening = read;
     }
     await opening;
   }
 
   async #read(path: string): Promise<void> {
+    const generation = this.#generation;
     const content = await this.#native.readFile(path);
+    if (generation !== this.#generation) return;
     if (this.#documents.has(path)) {
       this.activate(path);
       return;
     }
-    const state = createEditorState(content.text);
+    const state = createEditorState(content.text, { frozen: this.#frozen });
     this.#documents.set(path, { state, saved: state.doc, version: content.version });
     const tab: TabInfo = { path, name: basename(path), title: path, dirty: false, disk: "synced", saving: false, readOnly: false };
     this.update((s) => ({ ...s, tabs: [...s.tabs, tab], active: path, revision: s.revision + 1 }));
@@ -117,7 +131,7 @@ export class EditorStore extends Store<EditorSnapshot> {
    */
   openReadOnly(key: string, name: string, title: string, text: string): void {
     if (!key.startsWith("/")) throw new Error(`read-only documents need a key starting with "/", not ${key}`);
-    const state = createEditorState(text, { readOnly: true });
+    const state = createEditorState(text, { readOnly: true, frozen: this.#frozen });
     this.#documents.set(key, { state, saved: state.doc, version: "" });
     const tab: TabInfo = { path: key, name, title, dirty: false, disk: "synced", saving: false, readOnly: true };
     this.update((s) => ({
@@ -164,6 +178,7 @@ export class EditorStore extends Store<EditorSnapshot> {
    * a `conflict` error and writes nothing.
    */
   async save(path: string, { overwrite = false } = {}): Promise<void> {
+    if (this.#frozen) throw new Error("another folder is opening");
     // One at a time: a second one, checked against the version before the
     // first, would report a conflict with it. What went wrong with the first is
     // said by whoever asked for it.
@@ -188,10 +203,11 @@ export class EditorStore extends Store<EditorSnapshot> {
     if (!document || this.#tab(path)?.readOnly) return;
     const text = document.state.doc;
     const expected = overwrite ? null : document.version;
+    const generation = this.#generation;
     this.#patch(path, { saving: true });
     try {
       const version = await this.#native.writeFile(path, textOf(document.state), expected);
-      const current = this.#documents.get(path);
+      const current = generation === this.#generation ? this.#documents.get(path) : undefined;
       if (current) {
         current.saved = text;
         current.version = version;
@@ -199,7 +215,7 @@ export class EditorStore extends Store<EditorSnapshot> {
         this.#refreshDirty(path);
       }
     } finally {
-      this.#patch(path, { saving: false });
+      if (generation === this.#generation) this.#patch(path, { saving: false });
     }
   }
 
@@ -209,17 +225,16 @@ export class EditorStore extends Store<EditorSnapshot> {
    */
   async reload(path: string, { keepEdits = false } = {}): Promise<void> {
     if (this.#tab(path)?.readOnly) return;
+    const generation = this.#generation;
     const content = await this.#native.readFile(path);
     const document = this.#documents.get(path);
-    if (!document) return;
+    if (!document || generation !== this.#generation) return;
     if (keepEdits && this.#tab(path)?.dirty) {
       this.#patch(path, { disk: "changed" });
       return;
     }
     // A transaction rather than a fresh state, so the reload itself can be undone.
-    const state = document.state.update({
-      changes: { from: 0, to: document.state.doc.length, insert: content.text },
-    }).state;
+    const state = document.state.update(replaceText(document.state, content.text)).state;
     document.state = state;
     document.saved = state.doc;
     document.version = content.version;
@@ -241,14 +256,52 @@ export class EditorStore extends Store<EditorSnapshot> {
   }
 
   closeAll(): void {
+    this.#generation += 1;
+    this.#frozen = false;
     this.#documents.clear();
+    this.#opening.clear();
     this.update((s) => ({ ...s, tabs: [], active: null, revision: s.revision + 1 }));
   }
 
-  /** A file or directory was renamed: tabs under it follow. */
+  /**
+   * While another folder opens, tabs can't be edited or saved: once it has, they
+   * close, and until it has, a save could go to either folder.
+   */
+  freeze(on: boolean): void {
+    if (this.#frozen === on) return;
+    this.#frozen = on;
+    const { active } = this.get();
+    // Through the view if it shows the tab, which keeps its scroll position.
+    const viewed = active !== null && this.#view !== null && this.#view(active, { effects: setFrozen(on) });
+    for (const [path, document] of this.#documents) {
+      if (viewed && path === active) continue;
+      document.state = document.state.update({ effects: setFrozen(on) }).state;
+    }
+    if (!viewed && active !== null) this.update((s) => ({ ...s, revision: s.revision + 1 }));
+  }
+
+  /**
+   * The view showing the active tab: `dispatch` applies a transaction to `path`
+   * if it is the one shown (the change comes back through `applyViewState`), and
+   * says whether it did. Returns a function that detaches it.
+   */
+  attachView(dispatch: (path: string, spec: TransactionSpec) => boolean): () => void {
+    this.#view = dispatch;
+    return () => {
+      if (this.#view === dispatch) this.#view = null;
+    };
+  }
+
+  /**
+   * A file or directory was renamed: tabs under it follow. Tabs already at the
+   * new path (a file deleted while open) are closed; callers make sure they have
+   * no unsaved edits.
+   */
   renamed(from: string, to: string): void {
     const moved = [...this.#documents.keys()].filter((path) => isWithin(path, from));
     if (moved.length === 0) return;
+    const replaced = [...this.#documents.keys()].filter((path) => isWithin(path, to) && !isWithin(path, from));
+    for (const path of replaced) this.close(path);
     for (const path of moved) {
       const document = this.#documents.get(path)!;
       this.#documents.delete(path);
@@ -279,12 +332,14 @@ export class EditorStore extends Store<EditorSnapshot> {
   }
 
   async #reconcile(path: string): Promise<void> {
+    const generation = this.#generation;
     let version: FileVersion | null;
     try {
       version = await this.#native.fileVersion(path);
     } catch {
       return; // Unreadable for now; the next change or save will surface it.
     }
+    if (generation !== this.#generation) return;
     const document = this.#documents.get(path);
     const tab = this.#tab(path);
     if (!document || !tab || tab.saving) return;

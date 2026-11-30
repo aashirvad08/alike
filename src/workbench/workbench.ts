@@ -23,7 +23,7 @@ import type { EditorActions } from "../editor/actions";
 import type { HomeActions } from "../home/actions";
 import { Home, MAX_NAME_LENGTH, matchRecent, parseCommand } from "../home/home";
 import { EditorStore } from "../editor/editor-store";
-import { basename, dirname, join } from "../lib/paths";
+import { basename, dirname, isWithin, join } from "../lib/paths";
 import { Value } from "../lib/store";
 import type { McpActions } from "../mcp/actions";
 import { McpServers, mcpChoices } from "../mcp/servers";
@@ -374,11 +374,14 @@ export class Workbench
   ): Promise<boolean> {
     const token = Symbol("workspace");
     let info: WorkspaceInfo | null;
+    // Unsaved files were confirmed before: nothing typed from now on would survive.
+    this.editor.freeze(true);
     try {
       info = await opening((event) => {
         if (this.#shown === token) void this.#diskChanged(event);
       });
     } catch (error) {
+      this.editor.freeze(false);
       this.notifications.error(`Could not open the folder: ${messageOf(error)}`);
       // A folder that is gone has been dropped from the list.
       await this.#refreshRecent();
@@ -386,7 +389,10 @@ export class Workbench
     } finally {
       await this.#showWarnings();
     }
-    if (!info) return false;
+    if (!info) {
+      this.editor.freeze(false);
+      return false;
+    }
     this.#shown = token;
     if (!keepHome) this.home.hide();
     void this.addons.load();
@@ -466,6 +472,13 @@ export class Workbench
   async rename(path: string, name: string): Promise<boolean> {
     const to = join(dirname(path), name);
     if (to === path) return true;
+    // A file deleted while open can be renamed onto: its tab closes, so it must
+    // not hold anything unsaved.
+    const unsaved = this.editor.dirtyPaths().find((open) => isWithin(open, to) && !isWithin(open, path));
+    if (unsaved !== undefined) {
+      this.notifications.error(`Could not rename ${basename(path)}: ${unsaved} is open with unsaved changes. Save or close it first.`);
+      return false;
+    }
     try {
       await this.#native.renameEntry(path, to);
     } catch (error) {

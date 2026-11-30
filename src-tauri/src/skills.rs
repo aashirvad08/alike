@@ -110,7 +110,7 @@ impl Skills {
 }
 
 /// Every skill, built-in and the user's, with which agents can take it.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn skill_list(app: AppHandle) -> SkillList {
     SkillList {
         skills: app
@@ -120,7 +120,7 @@ pub fn skill_list(app: AppHandle) -> SkillList {
 }
 
 /// Adds a user skill. A workspace skill belongs to the open folder.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn skill_add(skill: SkillInput, app: AppHandle) -> Result<Skill, CommandError> {
     let root = app.state::<Workspaces>().root();
     app.state::<Skills>()
@@ -129,7 +129,7 @@ pub fn skill_add(skill: SkillInput, app: AppHandle) -> Result<Skill, CommandErro
 
 /// Changes a user skill. Sessions that recorded the old version do not run with
 /// the new one: they say so, and a new session takes it.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn skill_update(id: String, skill: SkillInput, app: AppHandle) -> Result<Skill, CommandError> {
     let root = app.state::<Workspaces>().root();
     app.state::<Skills>()
@@ -137,7 +137,7 @@ pub fn skill_update(id: String, skill: SkillInput, app: AppHandle) -> Result<Ski
 }
 
 /// Removes a user skill. Sessions that have it do not run until started anew.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn skill_remove(id: String, app: AppHandle) -> Result<(), CommandError> {
     app.state::<Skills>()
         .with_registry(|r| r.remove(&id).map(|_| ()))

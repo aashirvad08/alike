@@ -293,6 +293,7 @@ impl App {
         x8ai_addons::Mac {
             home: self.spaces.home().to_owned(),
             path: self.path(),
+            config_home: var(self.agents.env(), "XDG_CONFIG_HOME").map(str::to_owned),
         }
     }
 

@@ -5,11 +5,14 @@ use std::path::{Path, PathBuf};
 
 use crate::registry::{Addon, Install, Need};
 
-/// Where to look: the user's home and their login `PATH`.
+/// Where to look: the user's home and their login `PATH` and
+/// `XDG_CONFIG_HOME`.
 #[derive(Debug, Clone)]
 pub struct Mac {
     pub home: PathBuf,
     pub path: Option<String>,
+    /// The login environment's `XDG_CONFIG_HOME`, as given (see [`Mac::nvim_config`]).
+    pub config_home: Option<String>,
 }
 
 /// Something an install needs that is not on the Mac.
@@ -65,9 +68,16 @@ impl Mac {
         Some(self.brew_prefix()?.join(file))
     }
 
-    /// The folder of a Neovim configuration named `name`.
+    /// The folder of a Neovim configuration named `name`, where Neovim looks
+    /// for it: in `XDG_CONFIG_HOME` if that is an absolute path (the XDG rule
+    /// Neovim follows), else in `~/.config`.
     pub fn nvim_config(&self, name: &str) -> PathBuf {
-        self.home.join(".config").join(name)
+        self.config_home
+            .as_deref()
+            .map(Path::new)
+            .filter(|dir| dir.is_absolute())
+            .map_or_else(|| self.home.join(".config"), Path::to_owned)
+            .join(name)
     }
 
     /// Whether what the add-on needs is here.
@@ -218,6 +228,7 @@ mod tests {
         let mac = Mac {
             home,
             path: Some(format!("relative:{}", bin.display())),
+            config_home: None,
         };
         (dir, mac)
     }
@@ -237,6 +248,23 @@ mod tests {
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(&file, "").unwrap();
         assert!(mac.installed(highlighting));
+    }
+
+    #[test]
+    fn neovim_configurations_are_where_neovim_looks() {
+        let mut mac = Mac {
+            home: "/Users/me".into(),
+            path: None,
+            config_home: None,
+        };
+        assert_eq!(mac.nvim_config("x"), Path::new("/Users/me/.config/x"));
+        mac.config_home = Some("/Users/me/dotfiles".into());
+        assert_eq!(mac.nvim_config("x"), Path::new("/Users/me/dotfiles/x"));
+        // Relative or empty: ignored, as the XDG rule says.
+        for ignored in ["dotfiles", ""] {
+            mac.config_home = Some(ignored.into());
+            assert_eq!(mac.nvim_config("x"), Path::new("/Users/me/.config/x"));
+        }
     }
 
     #[test]
@@ -264,6 +292,7 @@ mod tests {
         let mac = Mac {
             home: "/nonexistent".into(),
             path: Some("/nonexistent/bin".into()),
+            config_home: None,
         };
         if mac.brew().is_none() {
             assert_eq!(
