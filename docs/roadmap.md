@@ -32,6 +32,7 @@ the phases. Each step is pushed and released before the next starts.
 | T5 | A background process: spaces outlive the window, and `x8ai` reattaches | **Complete** |
 | T6 | The app's look: its palette, greeting, bars, panels and dialogs | **Complete** |
 | T7 | An orchestrator: an agent starts agents, each in a pane | Built (steps 1–4), not released |
+| T8 | Context between agents (`/get`, `/give`), and more to `/share` | Planned |
 
 ---
 
@@ -559,3 +560,30 @@ Agents panel and the approval that lists it.
   it cannot type into them or remove their worktrees.
 - End-to-end tests of the real binary with stand-in agents: the tools through
   the bridge, a worker's pane and its first prompt, the limits and refusals.
+
+## Terminal step T8 — context between agents, and settings between spaces
+
+**Objective.** Hand one agent's work to another in `x8ai` as in the app, and
+set up a space like another in one step (ADR 0027).
+
+**Major components.** The app's context text, ported (`crates/tui/src/context.rs`);
+the composer's boxes from `x` in the Agents panel and `/get` and `/give` on the
+Welcome; the paste into the receiving agent; `/share` choosing what goes, and
+copying launch choices, folder MCP servers with their secrets, and folder
+skills.
+
+**Steps.** Each a pull request:
+1. ADR 0027.
+2. The context composer.
+3. `/share` with launch choices, folder MCP servers and folder skills.
+
+**Acceptance criteria.**
+- The text is the app's, word for word, for the same choices; it never holds
+  an escape character or ends in a newline, and is pasted only into a running
+  program that turned bracketed paste on, never submitted.
+- Nothing is sent before the last question's `y`.
+- `/share` lists what goes, servers with their commands and secret names, and
+  copies only after `y`; never trust, approvals, sessions or worktrees; a
+  copied server is asked about at its first launch in the other folder.
+- Tests: the text against the app's (unit), and end to end with stand-in
+  agents: context pasted into a second agent, and a space set up from another.
