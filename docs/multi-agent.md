@@ -195,8 +195,7 @@ it; the terminal's text is read through `TerminalReader`
 
 In `x8ai`, an agent launched with `w` in the Agents panel can start other
 agents, its workers, each in a pane beside it that the user watches. It does
-so through `x8ai`'s own MCP server (docs/mcp.md). Being built in steps
-(roadmap step T7); so far `list_agents` and `spawn_agent`.
+so through `x8ai`'s own MCP server (docs/mcp.md). Built in roadmap step T7.
 
 - **A worker is an ordinary session**, made exactly as Enter on its agent's row
   would make it: that row's model, MCP servers and skills, in a worktree of its
@@ -221,6 +220,19 @@ so through `x8ai`'s own MCP server (docs/mcp.md). Being built in steps
   it goes to a new tab behind the others. The keys stay where they are.
 - **Limits:** 6 workers running at a time per orchestrator, 20 started while
   `x8ai` runs.
+- **Watching them:** `list_agents` and `wait_for_agents` give each worker's
+  state. A running worker is `working` while its screen changes and `waiting`
+  once it has been still for 10 s: it finished, or it is asking the user
+  something (agents keep redrawing while they work). This is a guess from the
+  screen; `read_agent` gives the last lines of its screen and scrollback to
+  tell. `wait_for_agents` returns when one of the workers stops working, or
+  after at most 50 s, under the time agents wait for a tool.
+- **Reviewing and stopping them:** `agent_changes` gives a worker's branch,
+  commits, files and diff (cut at 40 KB, without escape characters), as `c`
+  shows them; `stop_agent` stops it as `s` does. The orchestrator reaches only
+  its own workers, never another pane, cannot type into a worker, and cannot
+  remove one: that is the user's. To use a worker's work, it merges or
+  cherry-picks the worker's branch with Git in its own worktree.
 
 ## Security boundaries
 
