@@ -191,6 +191,18 @@ trailing newline. Pure functions in `src/agents/context.ts` compose and clean
 it; the terminal's text is read through `TerminalReader`
 (`src/terminal/terminals.ts`), so only `src/terminal/` touches the emulator.
 
+**In `x8ai`** (ADR 0027) the text is the same, word for word
+(`crates/tui/src/context.rs`, tested against the app's output). It is composed
+in boxes: `x` on a session in the Agents panel gives it context from the
+space's other sessions (all ticked), `X` gives its context to a running session
+chosen next, and `/get [agent]` and `/give [agent]` on the Welcome do the same
+for that agent's session in the open space (by name, id or part of the branch;
+without one, the focused agent's, or the only session). Then the parts, then a
+note; a last question shows the receiver, the size and the text's first lines,
+and `y` pastes it and shows the receiver. Two differences from the app: the
+text is not edited before it is sent (it can be, in the agent's input, before
+Enter), and a receiver that is not running is not started for it.
+
 ## Workers: an agent starts agents (ADR 0026)
 
 In `x8ai`, an agent launched with `w` in the Agents panel can start other
