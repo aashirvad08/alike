@@ -162,6 +162,12 @@ impl AgentAdapter for ClaudeCode {
         }
     }
 
+    /// `claude "<task>"` starts an interactive session with it (`claude
+    /// --help`: `Usage: claude [options] [command] [prompt]`).
+    fn first_prompt(&self, task: &str) -> Option<Vec<String>> {
+        Some(vec![task.to_owned()])
+    }
+
     fn configure_mcp(
         &self,
         servers: &[AgentMcpServer],

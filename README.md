@@ -315,7 +315,7 @@ the panes)
 
 | Panel | Keys |
 | --- | --- |
-| Agents | On an agent: Enter launch, `m` model, `u` MCP servers, `l` skills for its next launch, `w` let it start agents (being built, ADR 0026), `r` take its approval back. On a session: Enter show or run again, `c` changes, `o` shell in its worktree, `s` stop, `d` remove. Anywhere: `t` trust or stop trusting the folder. |
+| Agents | On an agent: Enter launch, `m` model, `u` MCP servers, `l` skills for its next launch, `w` let it start agents in panes beside it (ADR 0026), `r` take its approval back. On a session: Enter show or run again, `c` changes, `o` shell in its worktree, `s` stop, `d` remove. Anywhere: `t` trust or stop trusting the folder. |
 | Models | `s` save a key, `a` add a model id, `d` delete, `r` look for local models, Enter use a model. |
 | MCP | `n` new, Enter change, space on or off, `s` save a secret, `l` for the next launch, `d` remove. |
 | Catalog | `/` filter, Enter use or open, `n` new skill, `e` change, `d` remove. |

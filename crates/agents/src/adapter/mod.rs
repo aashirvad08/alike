@@ -95,6 +95,8 @@ pub enum ConfigureError {
     SkillsUnsupported { agent: String, reason: String },
     #[error("the skills attached are too long together (at most {MAX_SKILLS_TEXT} bytes)")]
     SkillsTooLong,
+    #[error("{agent} cannot be given a first prompt: {reason}")]
+    FirstPrompt { agent: String, reason: String },
 }
 
 /// Most skill text passed to an agent for one session.
@@ -222,6 +224,70 @@ pub trait AgentAdapter: Send + Sync {
         let _ = text;
         McpConfiguration::default()
     }
+    /// The arguments that start the agent's interactive mode with `task` as
+    /// its first prompt, already checked by [`check_task`]; `None` when no
+    /// documented way is known (ADR 0026).
+    fn first_prompt(&self, task: &str) -> Option<Vec<String>> {
+        let _ = task;
+        None
+    }
+}
+
+/// Most bytes of a worker's task (ADR 0026).
+pub const MAX_TASK: usize = 16 * 1024;
+
+/// Whether `task` may be an agent's first prompt, an argument of its own: at
+/// most [`MAX_TASK`] bytes, no control characters but newlines and tabs, and
+/// never read as one of its subcommands (`claude update`, `codex login`) or
+/// options, so it holds a space and does not begin with `-`.
+pub fn check_task(task: &str) -> Result<(), String> {
+    if task.trim().is_empty() {
+        return Err("the task is empty".to_owned());
+    }
+    if task.len() > MAX_TASK {
+        return Err(format!("the task is longer than {MAX_TASK} bytes"));
+    }
+    if task
+        .chars()
+        .any(|c| c.is_control() && c != '\n' && c != '\t')
+    {
+        return Err(
+            "the task has control characters; only newlines and tabs may be in it".to_owned(),
+        );
+    }
+    if task.starts_with('-') {
+        return Err(
+            "the task must not begin with '-', which the agent would read as an option".to_owned(),
+        );
+    }
+    if !task.trim().contains(char::is_whitespace) {
+        return Err("the task must be more than one word, so the agent never reads it as one of its commands".to_owned());
+    }
+    Ok(())
+}
+
+/// Whether the agent (by id) can be started with a first prompt, and why not.
+pub fn first_prompt_support(agent: &str) -> Result<(), String> {
+    adapter(agent)
+        .and_then(|a| a.first_prompt("a task"))
+        .map(|_| ())
+        .ok_or_else(|| "x8ai knows no documented way to give it a first prompt".to_owned())
+}
+
+/// Starts the agent of `plan` on `task`: its first prompt, as an argument
+/// before every other the app adds, so no option that takes several values
+/// (`--mcp-config <configs...>`) can take it too.
+pub fn attach_first_prompt(mut plan: LaunchPlan, task: &str) -> Result<LaunchPlan, ConfigureError> {
+    let refused = |reason: String| ConfigureError::FirstPrompt {
+        agent: plan.name.clone(),
+        reason,
+    };
+    check_task(task).map_err(refused)?;
+    let args = adapter(plan.agent.as_str())
+        .and_then(|a| a.first_prompt(task))
+        .ok_or_else(|| refused("x8ai knows no documented way to give it one".to_owned()))?;
+    plan.extra_args.splice(0..0, args);
+    Ok(plan)
 }
 
 static ADAPTERS: [&dyn AgentAdapter; 3] = [&ClaudeCode, &OpenCode, &Codex];

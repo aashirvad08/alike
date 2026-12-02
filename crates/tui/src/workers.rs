@@ -21,12 +21,35 @@ pub const VERSION: u32 = 1;
 /// Most workers one orchestrator has running at a time.
 pub const MAX_RUNNING: usize = 6;
 
-/// How long a tool call waits for the app's loop.
-const ANSWER_WAIT: Duration = Duration::from_secs(10);
+/// Most workers one orchestrator starts while `x8ai` runs.
+pub const MAX_STARTED: usize = 20;
+
+/// Longest label of a worker's pane, in characters.
+pub const MAX_LABEL: usize = 40;
+
+/// How long a tool call waits for the app's loop: starting a worker makes a
+/// worktree. Under the shortest time an agent waits for a tool (Codex: 60 s).
+const ANSWER_WAIT: Duration = Duration::from_secs(45);
 
 const INSTRUCTIONS: &str = "x8ai, the terminal workspace you run in, can start other coding agents \
 for you, each in a pane beside yours that the user watches. list_agents says which agents you may \
-start in this folder, and why the others can't be started.";
+start in this folder, and lists the workers you started. spawn_agent starts one on a task, in a \
+Git worktree of its own on a new branch.";
+
+/// A worker an orchestrator started.
+pub struct Worker {
+    /// From 1, as its pane is titled.
+    pub number: usize,
+    pub session: AgentSessionId,
+    pub agent: String,
+    pub label: String,
+}
+
+/// The workers one orchestrator started, in order.
+#[derive(Default)]
+pub struct Crew {
+    pub workers: Vec<Worker>,
+}
 
 /// The id a session records it under.
 pub fn server_id() -> IntegrationId {
@@ -64,17 +87,46 @@ impl Tools for WorkerTools {
     }
 
     fn list(&self) -> Vec<Tool> {
-        vec![Tool {
-            name: "list_agents",
-            description: "The coding agents you may start in this folder, each in a pane beside \
-yours, and the reason each other agent can't be started. The user allows agents in x8ai's \
-Agents panel.",
-            input_schema: json!({
-                "type": "object",
-                "properties": {},
-                "additionalProperties": false,
-            }),
-        }]
+        vec![
+            Tool {
+                name: "list_agents",
+                description: "The coding agents you may start in this folder, the reason each \
+other agent can't be started, and the workers you started, with their state and branch. The \
+user allows agents in x8ai's Agents panel.",
+                input_schema: json!({
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": false,
+                }),
+            },
+            Tool {
+                name: "spawn_agent",
+                description: "Starts a coding agent on a task, in a pane beside yours that the \
+user watches. It works in a Git worktree of its own, on a new branch based on the commit the \
+user has checked out (not on your branch); merge or cherry-pick its branch with git when it is \
+done. It starts exactly as the user would start it from x8ai's Agents panel. Returns its worker \
+number and branch.",
+                input_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "agent": {
+                            "type": "string",
+                            "description": "Which agent, as list_agents names it: \"claude-code\" or \"codex\".",
+                        },
+                        "task": {
+                            "type": "string",
+                            "description": "What it is to do: its first prompt. More than one word, at most 16 KiB.",
+                        },
+                        "label": {
+                            "type": "string",
+                            "description": "A few words for its pane's title, at most 40 characters.",
+                        },
+                    },
+                    "required": ["agent", "task"],
+                    "additionalProperties": false,
+                }),
+            },
+        ]
     }
 
     fn call(&self, name: &str, arguments: &Value) -> Result<String, String> {
