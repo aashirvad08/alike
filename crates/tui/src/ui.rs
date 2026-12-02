@@ -1036,6 +1036,8 @@ fn space_keys(app: &App, view: &SpaceView) -> Line<'static> {
             text(" open, run again  "),
             key("c"),
             text(" changes  "),
+            key("x X"),
+            text(" context  "),
             key("o"),
             text(" shell there  "),
             key("s"),

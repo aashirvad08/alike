@@ -16,6 +16,7 @@ mod agents;
 mod app;
 mod client;
 mod clipboard;
+mod context;
 mod dialog;
 mod files;
 mod keys;

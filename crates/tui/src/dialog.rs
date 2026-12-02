@@ -24,6 +24,8 @@ pub enum FormFor {
     },
     SkillAdd,
     SkillEdit(String),
+    /// The note with context for an agent.
+    ContextNote,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -219,6 +221,12 @@ pub enum PickFor {
     Secret(String),
     /// Which space gets this space's add-ons.
     Share,
+    /// The sessions context is taken from (several), for one (ADR 0027).
+    ContextFrom,
+    /// The session context is given to (one).
+    ContextTo,
+    /// What of each session goes (several).
+    ContextParts,
 }
 
 #[derive(Debug, Clone)]

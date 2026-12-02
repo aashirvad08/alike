@@ -189,6 +189,16 @@ impl App {
                     self.ask_remove(&session);
                 }
             }
+            KeyCode::Char('x') => {
+                if let Some(session) = session {
+                    self.context_for(session.id);
+                }
+            }
+            KeyCode::Char('X') => {
+                if let Some(session) = session {
+                    self.context_from(session.id);
+                }
+            }
             _ => {}
         }
         if let Some(view) = self.views.get_mut(at) {

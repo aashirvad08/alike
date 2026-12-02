@@ -39,6 +39,16 @@ pub const COMMANDS: &[CommandInfo] = &[
         description: "give another space this one's add-ons",
     },
     CommandInfo {
+        name: "/get",
+        usage: "/get [agent]",
+        description: "give an agent context from the space's other sessions",
+    },
+    CommandInfo {
+        name: "/give",
+        usage: "/give [agent]",
+        description: "give another agent context from this one",
+    },
+    CommandInfo {
         name: "/home",
         usage: "/home",
         description: "the workspace with no folder open",
@@ -60,20 +70,20 @@ pub const COMMANDS: &[CommandInfo] = &[
     },
 ];
 
-/// The app's commands that the terminal version does not have yet.
-const APP_ONLY: &[&str] = &["/get", "/give"];
-
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command<'a> {
     Empty,
     Cd(&'a str),
     New(&'a str),
     Share(&'a str),
+    /// Context for this agent's session (ADR 0027).
+    Get(&'a str),
+    /// Context from this agent's session.
+    Give(&'a str),
     Home,
     Name(&'a str),
     Quit,
     Detach,
-    AppOnly(&'a str),
     Unknown(&'a str),
 }
 
@@ -90,11 +100,12 @@ pub fn parse(text: &str) -> Command<'_> {
         "/cd" => Command::Cd(arg),
         "/new" => Command::New(arg),
         "/share" => Command::Share(arg),
+        "/get" => Command::Get(arg),
+        "/give" => Command::Give(arg),
         "/home" => Command::Home,
         "/name" => Command::Name(arg),
         "/quit" | "/exit" => Command::Quit,
         "/detach" => Command::Detach,
-        _ if APP_ONLY.contains(&word) => Command::AppOnly(word),
         _ => Command::Unknown(word),
     }
 }
@@ -138,7 +149,9 @@ pub fn suggestions(text: &str, context: &Context<'_>) -> Vec<Suggestion> {
             .map(|c| Suggestion {
                 label: c.usage.to_owned(),
                 detail: c.description.to_owned(),
-                completion: if c.usage.contains('<') {
+                // A space after a command that takes an argument, even one
+                // that can be left out (`[agent]`).
+                completion: if c.usage.contains(['<', '[']) {
                     format!("{} ", c.name)
                 } else {
                     c.name.to_owned()
@@ -411,7 +424,8 @@ mod tests {
         assert_eq!(parse("/name Ada"), Command::Name("Ada"));
         assert_eq!(parse("/quit"), Command::Quit);
         assert_eq!(parse("/share ws-abcdef"), Command::Share("ws-abcdef"));
-        assert_eq!(parse("/get"), Command::AppOnly("/get"));
+        assert_eq!(parse("/get"), Command::Get(""));
+        assert_eq!(parse("/give codex"), Command::Give("codex"));
         assert_eq!(parse("ls -la"), Command::Unknown("ls"));
     }
 
@@ -497,7 +511,8 @@ mod tests {
         assert_eq!(
             completions("/"),
             [
-                "/cd ", "/new ", "/share ", "/home", "/name ", "/detach", "/quit"
+                "/cd ", "/new ", "/share ", "/get ", "/give ", "/home", "/name ", "/detach",
+                "/quit"
             ]
         );
         assert_eq!(completions("/h"), ["/home"]);
