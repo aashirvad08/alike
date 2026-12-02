@@ -98,10 +98,12 @@ sys.stdin.readline()
 /// `x8ai` in a Git repository `proj`, with the stand-in agent on `PATH`;
 /// `spawn` makes it start workers when it has the tools.
 struct Trial {
-    _temp: tempfile::TempDir,
-    home: PathBuf,
-    sockets: tempfile::TempDir,
+    // Fields drop in this order: `x8ai` stops its server while the home
+    // that holds its process id is still there, even when a test fails.
     x8ai: X8ai,
+    sockets: tempfile::TempDir,
+    home: PathBuf,
+    _temp: tempfile::TempDir,
 }
 
 fn trial(spawn: bool) -> Trial {
