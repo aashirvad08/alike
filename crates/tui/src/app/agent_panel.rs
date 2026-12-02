@@ -85,14 +85,17 @@ impl App {
             .into_iter()
             .map(|agent| PanelRow::Agent(Box::new(agent)))
             .collect();
-        {
-            rows.extend(
-                agents
-                    .sessions_in(&root)
-                    .into_iter()
-                    .map(|s| PanelRow::Session(Box::new(s))),
-            );
-        }
+        // Each orchestrator's workers under it (ADR 0026).
+        let sessions = agents.sessions_in(&root);
+        let ids: Vec<AgentSessionId> = sessions.iter().map(|s| s.id).collect();
+        let (order, marks) = crate::workers::by_crew(&ids, &self.crews);
+        let mut sessions: Vec<Option<AgentSession>> = sessions.into_iter().map(Some).collect();
+        rows.extend(
+            order
+                .into_iter()
+                .filter_map(|i| sessions[i].take())
+                .map(|s| PanelRow::Session(Box::new(s))),
+        );
         let trusted = spaces.is_trusted(&root);
         let drafts = agents
             .definitions()
@@ -116,6 +119,7 @@ impl App {
         panel.rows = rows;
         panel.isolated = isolated;
         panel.drafts = drafts;
+        panel.marks = marks;
     }
 
     /// Keys for the Agents panel.
