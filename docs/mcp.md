@@ -4,8 +4,9 @@ The user configures MCP servers once in the app. Agent sessions get them for
 that session only, through each agent's documented per-session mechanism. The
 app owns the servers' definitions, secrets and approvals, and the processes of
 stdio servers, which belong to the agent session they were started for. The
-agent remains the MCP client. The app never speaks MCP itself, never contacts an
-HTTP server, and never installs or downloads anything.
+agent remains the MCP client. The app never contacts an HTTP server, and never
+installs or downloads anything. It speaks MCP itself only as `x8ai`'s own
+server, below, which starts no program.
 
 Built in Phase 7. Decision: ADR 0017. Builds on the agent runtime (Phases 4–5,
 docs/agent-runtime.md, docs/multi-agent.md) and the provider layer (Phase 6,
@@ -267,6 +268,36 @@ Creating a session, and every run, check trust and approval natively. The runtim
 can only be started with an `Authorized` set, made by `authorize` from exactly the
 prepared servers, and every launch must match one of them.
 
+## `x8ai`'s own server
+
+`x8ai` can give a session one more server, its own, so that its agent can start
+other agents in panes beside it (ADR 0026, roadmap step T7). Built so far:
+`list_agents`, which says which agents it may start in the folder, and why each
+other one can't be started yet. The tools that start, watch and stop workers
+come in the next steps.
+
+- **Turned on per launch:** `w` on an agent's row in the Agents panel, shown
+  with the other choices (`→ workers`). Only agents whose adapter takes MCP
+  servers for one session can have it: Claude Code and OpenCode, not Codex.
+- **Recorded with the session** as the MCP server `x8ai--workers`, an id no
+  registry server can have (ids made from names never hold two dashes in a
+  row, and the registry refuses it). Running the session again gives it the
+  server again, checked again. The app, and an `x8ai` from before it, run such a
+  session without it.
+- **Approved** in the same question as the agent and its servers ("x8ai (built
+  in): …"), and recorded in `mcp-approvals.json` by name and the version of
+  what its tools may do (`builtIn`); a new version asks again. Versions before
+  it ignore that field, and drop it when they save the file, which only means
+  asking again. Untrusting the folder removes it with the rest.
+- **Answered by `x8ai` itself** (`crates/mcp/src/builtin.rs`): one more socket
+  in the session's run, `x.sock`, with the same checks as a stdio server's (only
+  the session's agent, one connection at a time, ending with the run). The agent
+  reaches it through the bridge, under the name `x8ai`. It speaks MCP's JSON-RPC,
+  one message per line: `initialize`, `ping`, `tools/list` and `tools/call`;
+  notifications are ignored, other methods are answered "method not found", and
+  a line over 1 MiB closes the connection. Each tool call goes to `x8ai`'s loop,
+  which answers it for that session only (`crates/tui/src/workers.rs`).
+
 ## Agent adapters
 
 The existing `AgentAdapter` trait gained two methods, unsupported by default:
@@ -361,7 +392,7 @@ supplies a command, a path, a socket or a value.
   - an entry serializes without values.
 - `crates/mcp/tests/registry.rs`:
   - creation and persistence;
-  - a damaged file, and bad entries dropped;
+  - a damaged file, and bad entries dropped, `x8ai`'s own server's id too;
   - add, edit (id kept), enable and disable, remove;
   - invalid servers refused before anything is stored;
   - global, workspace and session scopes;
@@ -372,6 +403,8 @@ supplies a command, a path, a socket or a value.
   - a changed command, argument, variable or source, the same name found
     elsewhere on `PATH`, or a changed URL needs a new approval; cosmetic changes
     do not;
+  - `x8ai`'s own server is allowed per folder and version, survives forgetting
+    a registry server, and goes with the folder's trust;
   - a missing command is not resolved in the workspace;
   - the environment is the base plus the server's own variables, never provider
     keys or other servers' secrets;
@@ -393,7 +426,13 @@ supplies a command, a path, a socket or a value.
   - only exactly what was approved can start;
   - a new runtime starts nothing and sweeps leftovers;
   - a late stop of an old run spares the new one;
-  - the secret is not written anywhere.
+  - the secret is not written anywhere;
+  - `x8ai`'s own server answers only once allowed, only the session's agent,
+    one connection at a time, and goes with the run.
+- `crates/mcp/src/builtin.rs`: its JSON-RPC, versions, tool errors, what it
+  refuses, and a line too long.
+- `crates/tui/tests/workers.rs`, end to end: `w`, the approval, and
+  `list_agents` through the bridge; without `w`, no such server.
 - `crates/agents/tests/mcp.rs`:
   - Claude Code's `--mcp-config`;
   - model and MCP together;
