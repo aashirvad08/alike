@@ -242,8 +242,12 @@ fn short_lived_output_survives_a_starved_reader() {
                 std::thread::spawn(move || {
                     let recorder = Arc::new(Recorder::default());
                     let program = exec("/bin/echo", &[&format!("marker-{round}-{i}")]);
-                    let _session = sessions.spawn(&program, SIZE, recorder.clone()).unwrap();
+                    let session = sessions.spawn(&program, SIZE, recorder.clone()).unwrap();
                     recorder.wait_for_exit();
+                    // Each round's terminals go before the next: the registry
+                    // keeps them open until closed, and 4 rounds of 32 would
+                    // pass macOS's limit of 127 where that is the default.
+                    sessions.close(session.id()).unwrap();
                     (format!("marker-{round}-{i}"), recorder.output())
                 })
             })
@@ -254,6 +258,7 @@ fn short_lived_output_survives_a_starved_reader() {
                 lost.push(marker);
             }
         }
+        assert!(sessions.is_empty(), "round {round} left terminals open");
     }
     stop.store(true, std::sync::atomic::Ordering::Relaxed);
     for thread in busy {
