@@ -1178,7 +1178,7 @@ impl App {
 impl App {
     /// Marks the agent panes `which` picks as hung up from outside, so their
     /// exit is looked for.
-    fn mark_stopping(&mut self, which: impl Fn(&Kind) -> bool) {
+    pub(super) fn mark_stopping(&mut self, which: impl Fn(&Kind) -> bool) {
         for slot in self.views.iter_mut().flat_map(|v| &mut v.slots) {
             if which(&slot.kind) {
                 slot.pane.mark_stopping();
