@@ -91,10 +91,15 @@ pub enum Msg {
     FilesChanged(PathBuf),
     /// What looking for local models (Ollama) found.
     Local(x8ai_providers::ollama::Detection),
+    /// An agent called one of `x8ai`'s own tools (ADR 0026).
+    Tool(crate::workers::Call),
 }
 
 mod agent_panel;
+mod composer;
 mod panels;
+mod share;
+mod workers;
 
 pub use panels::{Dialog, Draft};
 
@@ -137,12 +142,20 @@ pub enum Ask {
     Trust(PathBuf, Option<Then>),
     /// Stop trusting the folder: its approvals go, its agents stop.
     Untrust(PathBuf),
-    /// Allow this launch in its folder (the agent, if `true`), and these MCP
-    /// servers, then go on.
-    Approve(Box<LaunchPlan>, bool, Vec<x8ai_mcp::Prepared>, Then),
+    /// Allow this launch in its folder (the agent, if the first `true`), these
+    /// MCP servers, and `x8ai`'s own (if the second), then go on.
+    Approve(Box<LaunchPlan>, bool, Vec<x8ai_mcp::Prepared>, bool, Then),
     /// Remove a session and its worktree; with `true`, its uncommitted
     /// changes go too.
     Remove(AgentSessionId, bool),
+    /// Paste this context into that session's agent (ADR 0027).
+    SendContext(AgentSessionId, String),
+    /// Give space `to` these of the open space's: `addons`, `launch`,
+    /// `mcp:<id>`, `skill:<id>`.
+    Share {
+        to: String,
+        items: Vec<String>,
+    },
     /// Delete a provider's key from the Keychain.
     RemoveKey(String),
     RemoveMcp(String),
@@ -219,6 +232,10 @@ pub struct App {
     catalog: Vec<x8ai_core::catalog::CatalogItem>,
     /// Agents whose panes were closed while they ran: still ending.
     ending: Vec<AgentSessionId>,
+    /// The context being composed (ADR 0027), between its boxes.
+    composer: Option<composer::Composer>,
+    /// The workers each orchestrating agent started in this run (ADR 0026).
+    crews: std::collections::HashMap<AgentSessionId, crate::workers::Crew>,
     spaces: Spaces,
     sessions: Sessions,
     tx: Sender<Msg>,
@@ -270,6 +287,8 @@ impl App {
             drafts: std::collections::HashMap::new(),
             catalog: Vec::new(),
             ending: Vec::new(),
+            composer: None,
+            crews: std::collections::HashMap::new(),
             spaces,
             sessions: Sessions::default(),
             tx,
@@ -533,11 +552,8 @@ impl App {
             Command::Detach => self.detach = true,
             Command::Share("") => self.complain("Name the space to share with: /share <space>."),
             Command::Share(name) => self.share_with(name),
-            Command::AppOnly(word) => {
-                self.complain(format!(
-                    "{word} is not in x8ai's terminal version yet. Use the app for it for now."
-                ));
-            }
+            Command::Get(agent) => self.context_command(false, agent),
+            Command::Give(agent) => self.context_command(true, agent),
             Command::Unknown(word) => self.complain(format!(
                 "“{word}” is not a command here. Try /cd <folder>, /new <name>, /home or /quit."
             )),
@@ -1501,8 +1517,12 @@ impl App {
             Ask::ClosePane(id) => self.close(id),
             Ask::Trust(root, then) => self.trust(&root, then),
             Ask::Untrust(root) => self.untrust(&root),
-            Ask::Approve(plan, agent, servers, then) => self.approve(&plan, agent, &servers, then),
+            Ask::Approve(plan, agent, servers, workers, then) => {
+                self.approve(&plan, agent, &servers, workers, then);
+            }
             Ask::Remove(session, discard) => self.remove_session(session, discard),
+            Ask::SendContext(session, text) => self.send_context(session, &text),
+            Ask::Share { to, items } => self.share(&to, &items),
             Ask::RemoveKey(provider) => {
                 match self.services.remove_key(&provider) {
                     Ok(()) => self.say("The key is deleted from your Keychain."),
@@ -1611,6 +1631,7 @@ impl App {
                     self.refresh_panel();
                 }
             }
+            Msg::Tool(call) => self.answer_tool(call),
             Msg::Local(detection) => {
                 self.services.set_local(detection);
                 self.say("Looked for local models.");

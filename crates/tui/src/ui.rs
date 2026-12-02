@@ -461,7 +461,7 @@ fn hints(app: &App, width: u16) -> Vec<Line<'static>> {
     let hints = [
         ("/cd", "open a space"),
         ("/new", "new space"),
-        ("/share", "share add-ons"),
+        ("/share", "share settings"),
         ("/home", "no folder"),
         ("esc", back.as_str()),
     ];
@@ -1017,6 +1017,8 @@ fn space_keys(app: &App, view: &SpaceView) -> Line<'static> {
                 text(" MCP  "),
                 key("l"),
                 text(" skills  "),
+                key("w"),
+                text(" workers  "),
                 key("t"),
                 text(" trust  "),
                 key("r"),
@@ -1034,6 +1036,8 @@ fn space_keys(app: &App, view: &SpaceView) -> Line<'static> {
             text(" open, run again  "),
             key("c"),
             text(" changes  "),
+            key("x X"),
+            text(" context  "),
             key("o"),
             text(" shell there  "),
             key("s"),

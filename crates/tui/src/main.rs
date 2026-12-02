@@ -16,6 +16,7 @@ mod agents;
 mod app;
 mod client;
 mod clipboard;
+mod context;
 mod dialog;
 mod files;
 mod keys;
@@ -31,6 +32,7 @@ mod theme;
 mod ui;
 mod welcome;
 mod wire;
+mod workers;
 
 use std::process::ExitCode;
 

@@ -14,7 +14,8 @@ use std::sync::Arc;
 use x8ai_agents::adapter;
 use x8ai_core::agent::AgentDefinition;
 use x8ai_core::mcp::{
-    McpAgentSupport, McpEnvSource, McpSecretStatus, McpServer, McpServerInput, McpServerStatus,
+    McpAgentSupport, McpEnvSource, McpScopeKind, McpSecretStatus, McpServer, McpServerInput,
+    McpServerStatus,
 };
 use x8ai_core::model::{CredentialState, ModelProviderDefinition, ProviderAuth, ProviderStatus};
 use x8ai_core::skill::{Skill, SkillInput, SkillStatus};
@@ -322,6 +323,41 @@ impl Services {
             .forget(server.id.as_str())
             .map_err(|e| e.to_string())?;
         registry.remove(id).map_err(|e| e.to_string())
+    }
+
+    /// Copies server `id` as a new server of folder `to`, with the secrets
+    /// saved for it (ADR 0027). Returns the copy, and the names of the secrets
+    /// that were not saved, which it does not have either.
+    pub fn mcp_copy(&mut self, id: &str, to: &Path) -> Result<(McpServer, Vec<String>), String> {
+        let server = self
+            .mcp_servers()
+            .into_iter()
+            .find(|s| s.id.as_str() == id)
+            .ok_or("No such MCP server.")?;
+        let input = McpServerInput {
+            name: server.name.clone(),
+            description: server.description.clone(),
+            transport: server.transport.clone(),
+            env: server.env.clone(),
+            enabled: server.enabled,
+            scope: McpScopeKind::Workspace,
+        };
+        let copy = self.mcp_add(&input, Some(to))?;
+        let mut missing = Vec::new();
+        for name in server.secret_names() {
+            let saved = self
+                .mcp_secrets
+                .get(&secret_account(server.id.as_str(), name))
+                .map_err(|e| e.to_string())?;
+            match saved {
+                Some(value) => self
+                    .mcp_secrets
+                    .set(&secret_account(copy.id.as_str(), name), &value)
+                    .map_err(|e| e.to_string())?,
+                None => missing.push(name.to_owned()),
+            }
+        }
+        Ok((copy, missing))
     }
 
     /// Saves the value of a server's secret variable in the Keychain.

@@ -39,6 +39,8 @@ pub struct Draft {
     pub model: Option<ModelSelection>,
     pub mcp: Vec<IntegrationId>,
     pub skills: Vec<IntegrationId>,
+    /// It gets `x8ai`'s own MCP server, to start agents in panes (ADR 0026).
+    pub workers: bool,
 }
 
 /// A box on top: a form or a picker.
@@ -985,8 +987,8 @@ impl App {
         let Ok(space) = self.spaces.space(root.as_deref()) else {
             return;
         };
-        if space.addons.is_empty() {
-            self.say("This space has no add-ons to share yet.");
+        if !self.has_anything_to_share() {
+            self.say("This space has nothing to give yet: no add-ons, launch choices, or MCP servers or skills of its own folder.");
             return;
         }
         let others: Vec<PickOption> = self
@@ -1068,24 +1070,9 @@ impl App {
         }
     }
 
+    /// Space `to` is chosen: what goes to it is chosen next (ADR 0027).
     fn share_to(&mut self, to: &str) {
-        let root = self.current.root.clone();
-        let Ok(space) = self.spaces.space(root.as_deref()) else {
-            return;
-        };
-        if space.addons.is_empty() {
-            self.say("This space has no add-ons to share yet.");
-            return;
-        }
-        let ids: Vec<&str> = space.addons.iter().map(String::as_str).collect();
-        match self.spaces.add_addons_to(to, &ids) {
-            Ok(_) => self.say(format!(
-                "{to} now has {}'s add-ons: {}.",
-                self.current.name,
-                ids.join(", ")
-            )),
-            Err(error) => self.complain(error),
-        }
+        self.choose_what_to_share(to);
     }
 
     /// y to "Add … to …?": the install runs in a tab of its own.
@@ -1226,6 +1213,7 @@ impl App {
                 self.services.mcp_set_secret(server, variable, value)?;
                 self.say(format!("{variable} is saved in your Keychain."));
             }
+            FormFor::ContextNote => self.context_note_written(form.value("Note"))?,
             FormFor::SkillAdd | FormFor::SkillEdit(_) => {
                 // What the form does not have stays as it was.
                 let editing = match &form.purpose {
@@ -1285,6 +1273,11 @@ impl App {
                     .map_or_else(|| server.clone(), |s| s.name);
                 self.dialog = Some(Dialog::Form(secret_form(&name, server, variable)));
             }
+            PickFor::ContextFrom | PickFor::ContextTo => {
+                self.context_sessions_chosen(&picker.purpose, &values);
+            }
+            PickFor::ContextParts => self.context_parts_chosen(&values),
+            PickFor::ShareWhat(to) => self.ask_share_what(&to.clone(), values),
             PickFor::Share => {
                 if let Some(to) = values.first() {
                     let to = to.clone();

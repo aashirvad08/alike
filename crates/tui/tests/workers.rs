@@ -1,0 +1,306 @@
+//! `x8ai` end to end, ADR 0026: an agent launched with `w` gets `x8ai`'s own
+//! MCP server, after the approval says so. Its `list_agents` tool answers
+//! which agents it may start in the folder, and `spawn_agent` starts workers
+//! beside it, each on its task. Without `w`, a session gets no such server.
+//!
+//! The agent is a Python script named `claude` that does what Claude Code does
+//! with `--mcp-config`: it starts the bridge and speaks MCP through it. Started
+//! with a first prompt, it is a worker, and prints its task.
+
+mod common;
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use common::{CTRL_G, X8ai};
+
+fn script(path: &Path, text: &str) {
+    fs::write(path, text).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let status = Command::new("git")
+        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .status()
+        .unwrap();
+    assert!(status.success(), "git {args:?}");
+}
+
+/// The test's own python3, by its absolute path, for the stand-in agent.
+fn python() -> PathBuf {
+    std::env::var("PATH")
+        .unwrap_or_default()
+        .split(':')
+        .map(|dir| Path::new(dir).join("python3"))
+        .find(|p| p.is_file())
+        .expect("python3 on PATH")
+}
+
+/// Prints the MCP servers it was given and, for `x8ai`, what its tools say.
+const AGENT: &str = r#"
+import json, os, subprocess, sys
+args = sys.argv[1:]
+if args and not args[0].startswith("-"):
+    with open("parser.txt", "w") as made:
+        made.write("parse\n")
+    print("WORKER-TASK:%s" % args[0], flush=True)
+    print("WORKER-MCP:%s" % ("--mcp-config" in args), flush=True)
+    sys.stdin.readline()
+    sys.exit(0)
+config = args[args.index("--mcp-config") + 1] if "--mcp-config" in args else None
+servers = json.loads(config)["mcpServers"] if config else {}
+print("SERVERS:%s" % (",".join(sorted(servers)) or "none"), flush=True)
+if "x8ai" in servers:
+    server = servers["x8ai"]
+    bridge = subprocess.Popen([server["command"]] + server["args"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    def ask(message):
+        bridge.stdin.write((json.dumps(message) + "\n").encode())
+        bridge.stdin.flush()
+        if "id" in message:
+            return json.loads(bridge.stdout.readline())
+    hello = ask({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "fake", "version": "1"}}})
+    print("HELLO:%s" % hello["result"]["serverInfo"]["name"], flush=True)
+    ask({"jsonrpc": "2.0", "method": "notifications/initialized"})
+    tools = ask({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+    print("TOOLS:%s" % ",".join(t["name"] for t in tools["result"]["tools"]), flush=True)
+    called = ask({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "list_agents", "arguments": {}}})
+    answer = json.loads(called["result"]["content"][0]["text"])
+    print("CAN:%s" % ",".join(a["agent"] for a in answer["canStart"]), flush=True)
+    print("CANNOT:%s" % ",".join(a["agent"] for a in answer["cannotStart"]), flush=True)
+    codex = [a["why"] for a in answer["cannotStart"] if a["agent"] == "codex"]
+    print("CODEX:%s" % codex[0][:50], flush=True)
+    mode = os.environ.get("FAKE_SPAWN")
+    def call(id, name, arguments):
+        result = ask({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name, "arguments": arguments}})["result"]
+        return result["isError"], result["content"][0]["text"]
+    if mode == "watch":
+        import time
+        failed, text = call(4, "spawn_agent", {"agent": "claude-code", "task": "Write parser"})
+        print("SPAWNED:%s" % json.loads(text)["worker"], flush=True)
+        failed, text = call(5, "wait_for_agents", {"seconds": 20})
+        answer = json.loads(text)
+        print("WAITED:%s:%s" % (answer["timedOut"], ",".join("%d=%s" % (w["worker"], w["state"]) for w in answer["workers"])), flush=True)
+        failed, text = call(6, "read_agent", {"worker": 1})
+        print("READ:%s" % ("WORKER-TASK:Write parser" in text), flush=True)
+        failed, text = call(7, "agent_changes", {"worker": 1})
+        print("CHANGES:%s" % ("parser.txt" in text and "Branch: agent/claude-code/" in text), flush=True)
+        failed, text = call(8, "read_agent", {"worker": 9})
+        print("NO-WORKER:%s" % failed, flush=True)
+        failed, text = call(9, "stop_agent", {"worker": 1})
+        print("STOPPED:%s" % (not failed), flush=True)
+        for _ in range(40):
+            _, text = call(10, "list_agents", {})
+            state = json.loads(text)["workers"][0]["state"]
+            if state.split()[0] in ("ended", "exited"):
+                break
+            time.sleep(0.25)
+        print("AFTER:%s" % state.split()[0], flush=True)
+    if mode == "1":
+        failed, _ = call(4, "spawn_agent", {"agent": "claude-code", "task": "-x not a task"})
+        print("DASH-REFUSED:%s" % failed, flush=True)
+        failed, _ = call(5, "spawn_agent", {"agent": "codex", "task": "Write the tests"})
+        print("CODEX-REFUSED:%s" % failed, flush=True)
+        failed, text = call(6, "spawn_agent", {"agent": "claude-code", "task": "Write parser", "label": "parser"})
+        worker = json.loads(text)
+        print("SPAWNED:%s:%s" % (worker["worker"], worker["branch"].split("/")[1]), flush=True)
+        failed, text = call(7, "spawn_agent", {"agent": "claude-code", "task": "Write docs"})
+        print("SPAWNED:%s" % json.loads(text)["worker"], flush=True)
+        _, text = call(8, "list_agents", {})
+        workers = json.loads(text)["workers"]
+        print("WORKERS:%s" % ",".join("%d=%s" % (w["worker"], w["state"]) for w in workers), flush=True)
+    bridge.stdin.close()
+    bridge.wait()
+print("FAKE-CLAUDE-DONE", flush=True)
+sys.stdin.readline()
+"#;
+
+/// `x8ai` in a Git repository `proj`, with the stand-in agent on `PATH`;
+/// `spawn` says what it does with the tools: nothing (`""`), start workers
+/// (`"1"`), or start one and watch it (`"watch"`).
+struct Trial {
+    // Fields drop in this order: `x8ai` stops its server while the home
+    // that holds its process id is still there, even when a test fails.
+    x8ai: X8ai,
+    sockets: tempfile::TempDir,
+    home: PathBuf,
+    _temp: tempfile::TempDir,
+}
+
+fn trial(spawn: &str) -> Trial {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().canonicalize().unwrap();
+    let proj = home.join("proj");
+    fs::create_dir(&proj).unwrap();
+    fs::write(proj.join("README.md"), "hello\n").unwrap();
+    git(&proj, &["init", "-q"]);
+    git(&proj, &["add", "."]);
+    git(&proj, &["commit", "-qm", "first"]);
+
+    let bin = home.join("bin");
+    fs::create_dir(&bin).unwrap();
+    script(
+        &bin.join("claude"),
+        &format!("#!{}\n{AGENT}", python().display()),
+    );
+    // A short folder for the MCP sockets: the temporary home is too long for
+    // a socket's path.
+    let sockets = tempfile::Builder::new()
+        .prefix("x8")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let mut env = vec![
+        (
+            "PATH",
+            format!("{}:/usr/bin:/bin:/usr/sbin:/sbin", bin.display()),
+        ),
+        ("GIT_CONFIG_GLOBAL", "/dev/null".to_owned()),
+        (
+            "X8AI_TEST_SECRETS",
+            home.join("secrets.json").display().to_string(),
+        ),
+        (
+            "X8AI_TEST_MCP_SOCKETS",
+            sockets.path().join("s").display().to_string(),
+        ),
+    ];
+    if !spawn.is_empty() {
+        env.push(("FAKE_SPAWN", spawn.to_owned()));
+        // A worker is waiting once its screen is still this long.
+        env.push(("X8AI_TEST_QUIET_MS", "1500".to_owned()));
+    }
+    let mut x8ai = X8ai::start_with(&home, &["proj"], &env);
+    x8ai.wait_for_space("proj  Untrusted");
+    Trial {
+        _temp: temp,
+        home,
+        sockets,
+        x8ai,
+    }
+}
+
+/// `w` on Claude Code, then Enter: trusted and allowed with x8ai's own
+/// server, asked about once.
+fn launch_with_workers(x8ai: &mut X8ai) {
+    x8ai.keys(&format!("{CTRL_G}a"));
+    x8ai.wait_for("w workers");
+    x8ai.keys("gw");
+    x8ai.wait_for("Claude Code's next session can start agents allowed here");
+    x8ai.wait_for("→ workers");
+    x8ai.keys("\r");
+    x8ai.wait_until("trust asked", |s| {
+        s.contains("Trust “proj”?") && s.contains("y trust")
+    });
+    x8ai.keys("y");
+    let screen = x8ai.wait_until("the approval", |s| s.contains("y allow"));
+    assert!(screen.contains("x8ai (built in)"), "{screen}");
+    x8ai.keys("y");
+}
+
+fn quit(mut trial: Trial) {
+    let x8ai = &mut trial.x8ai;
+    x8ai.keys(&format!("{CTRL_G}q"));
+    x8ai.wait_until("quit asked", |s| s.contains("y quit"));
+    x8ai.keys("y");
+    assert_eq!(x8ai.wait_for_exit().code, 0);
+    assert!(!trial.sockets.path().join("s").exists());
+}
+
+#[test]
+fn an_agent_launched_with_w_gets_x8ais_tools_once_allowed() {
+    let mut trial = trial("");
+    let (home, x8ai) = (trial.home.clone(), &mut trial.x8ai);
+
+    // w on Claude Code: its next session gets x8ai's own server.
+    launch_with_workers(x8ai);
+
+    // Its tools, through the bridge: Claude Code itself may be started here,
+    // the others are not installed.
+    let screen = x8ai.wait_for("FAKE-CLAUDE-DONE");
+    assert!(screen.contains("SERVERS:x8ai"), "{screen}");
+    assert!(screen.contains("HELLO:x8ai"), "{screen}");
+    assert!(screen.contains("TOOLS:list_agents"), "{screen}");
+    assert!(screen.contains("CAN:claude-code"), "{screen}");
+    assert!(screen.contains("CANNOT:"), "{screen}");
+    assert!(screen.contains("codex"), "{screen}");
+    assert!(screen.contains("CODEX:"), "{screen}");
+    assert!(
+        fs::read_to_string(home.join(".x8ai-data/mcp-approvals.json"))
+            .unwrap()
+            .contains("x8ai--workers"),
+        "the approval is recorded"
+    );
+
+    // w again: the next session gets no such server, and nothing is asked.
+    x8ai.keys(&format!("{CTRL_G}a"));
+    x8ai.wait_for("w workers");
+    x8ai.keys("gw");
+    x8ai.wait_for("Claude Code's next session starts no agents.");
+    x8ai.keys("\r");
+    x8ai.wait_for("SERVERS:none");
+    quit(trial);
+}
+
+#[test]
+fn an_orchestrator_starts_workers_beside_it_each_on_its_task() {
+    let mut trial = trial("1");
+    let x8ai = &mut trial.x8ai;
+    launch_with_workers(x8ai);
+    let screen = x8ai.wait_for("FAKE-CLAUDE-DONE");
+
+    // What can't be given to an agent, or what isn't allowed, is refused.
+    assert!(screen.contains("DASH-REFUSED:True"), "{screen}");
+    assert!(screen.contains("CODEX-REFUSED:True"), "{screen}");
+
+    // Two workers, each on its own branch, in panes beside the orchestrator,
+    // each started on its task.
+    assert!(screen.contains("SPAWNED:1:claude-code"), "{screen}");
+    assert!(screen.contains("SPAWNED:2"), "{screen}");
+    assert!(screen.contains("WORKERS:1=working,2=working"), "{screen}");
+    let screen = x8ai.wait_until("both workers", |s| {
+        s.contains("WORKER-TASK:Write parser") && s.contains("WORKER-TASK:Write docs")
+    });
+    // Workers never get x8ai's own server: they do not start workers.
+    assert!(screen.contains("WORKER-MCP:False"), "{screen}");
+    assert!(!screen.contains("WORKER-MCP:True"), "{screen}");
+    assert!(screen.contains("1 · claude-code · parser"), "{screen}");
+    assert!(screen.contains("2 · claude-code"), "{screen}");
+    // One column beside the orchestrator, the second below the first.
+    let (orchestrator, _) = x8ai.find("─ Claude Code ─").unwrap();
+    let (first_col, first_row) = x8ai.find("1 · claude-code · parser").unwrap();
+    let (second_col, second_row) = x8ai.find("2 · claude-code").unwrap();
+    assert!(first_col > orchestrator, "{screen}");
+    assert_eq!(first_col, second_col, "{screen}");
+    assert!(second_row > first_row, "{screen}");
+    // The keys stay with the orchestrator: its tab is labelled by its pane.
+    assert!(screen.contains("2 Claude Code"), "{screen}");
+    quit(trial);
+}
+
+#[test]
+fn an_orchestrator_waits_for_reads_reviews_and_stops_its_worker() {
+    let mut trial = trial("watch");
+    let x8ai = &mut trial.x8ai;
+    launch_with_workers(x8ai);
+    let screen = x8ai.wait_for("FAKE-CLAUDE-DONE");
+    // It waited until the worker's screen was still, then read it.
+    assert!(screen.contains("SPAWNED:1"), "{screen}");
+    assert!(screen.contains("WAITED:False:1=waiting"), "{screen}");
+    assert!(screen.contains("READ:True"), "{screen}");
+    // What it changed in its worktree, on its branch.
+    assert!(screen.contains("CHANGES:True"), "{screen}");
+    // Only its own workers.
+    assert!(screen.contains("NO-WORKER:True"), "{screen}");
+    // Stopped: its agent ends, its session stays.
+    assert!(screen.contains("STOPPED:True"), "{screen}");
+    assert!(
+        screen.contains("AFTER:ended") || screen.contains("AFTER:exited"),
+        "{screen}"
+    );
+    quit(trial);
+}

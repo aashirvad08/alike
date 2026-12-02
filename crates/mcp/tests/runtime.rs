@@ -7,17 +7,19 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use x8ai_core::id::IntegrationId;
 use x8ai_core::mcp::{
     McpEnvSource, McpEnvVar, McpScope, McpServer, McpServerState, McpServerTransport,
+    WORKERS_SERVER,
 };
+use x8ai_mcp::builtin::{Tool, Tools};
 use x8ai_mcp::runtime::RuntimeError;
 use x8ai_mcp::{
-    Approvals, Launch, Limits, McpRuntime, Prepared, authorize, environment, prepare,
-    secret_account,
+    Approvals, BuiltIn, Denied, Launch, Limits, McpRuntime, Prepared, authorize, environment,
+    prepare, secret_account,
 };
 use x8ai_secrets::{MemoryStore, SecretStore, SecretValue};
 use x8ai_workspace::TrustStore;
@@ -739,4 +741,99 @@ fn connecting_twice_at_once_starts_one_server_which_stops_with_the_run() {
         }
         drop(clients);
     }
+}
+
+/// `x8ai`'s own server, for the tests: one tool.
+struct Hello;
+
+impl Tools for Hello {
+    fn instructions(&self) -> String {
+        "Says hello.".to_owned()
+    }
+    fn list(&self) -> Vec<Tool> {
+        vec![Tool {
+            name: "hello",
+            description: "Says hello.",
+            input_schema: serde_json::json!({ "type": "object" }),
+        }]
+    }
+    fn call(&self, _name: &str, _arguments: &serde_json::Value) -> Result<String, String> {
+        Ok("hello from x8ai".to_owned())
+    }
+}
+
+#[test]
+fn x8ai_s_own_server_answers_only_the_agent_and_only_once_allowed() {
+    let mut f = fixture();
+    let runtime = f.runtime(Limits {
+        owner_wait: Duration::from_millis(300),
+        ..Limits::default()
+    });
+    let id = IntegrationId::new(WORKERS_SERVER).unwrap();
+    let own = |f: &Fixture, version: u32| {
+        BuiltIn::authorize(
+            id.clone(),
+            version,
+            &f.workspace,
+            &f.trust,
+            &f.approvals,
+            "x8ai",
+            "9.9.9",
+            Arc::new(Hello),
+        )
+    };
+    assert!(matches!(own(&f, 1), Err(Denied::NotApproved { .. })));
+    f.approvals
+        .approve_built_in(&f.workspace, WORKERS_SERVER, 1)
+        .unwrap();
+    assert!(own(&f, 2).is_err(), "what its tools may do changed");
+    let authorized = authorize(&f.workspace, &[], &f.trust, &f.approvals).unwrap();
+    let start = |session: u32| {
+        let endpoints = runtime
+            .start_with(session, &authorized, Vec::new(), Some(own(&f, 1).unwrap()))
+            .unwrap();
+        assert_eq!(endpoints.len(), 1);
+        assert_eq!(endpoints[0].id, id);
+        endpoints[0].socket.clone()
+    };
+
+    // Another process as the agent: the test process is not one of its
+    // descendants, and is hung up on.
+    let socket = start(2);
+    let mut agent = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+    runtime.set_owner(2, agent.id());
+    let mut stranger = connect(&socket);
+    assert!(stranger.exits_within(Duration::from_secs(3)));
+    let _ = agent.kill();
+    let _ = agent.wait();
+
+    // The agent: answered here, by the tools given.
+    let socket = start(1);
+    assert!(runtime.states(1).is_empty(), "it is not a registry server");
+    runtime.set_owner(1, me());
+    let mut client = connect(&socket);
+    let hello = client.ask(INITIALIZE).unwrap();
+    assert!(
+        hello.contains(r#""serverInfo":{"name":"x8ai","version":"9.9.9"}"#),
+        "{hello}"
+    );
+    assert!(client.ask(TOOLS).unwrap().contains(r#""name":"hello""#));
+    let call = client
+        .ask(r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"hello"}}"#)
+        .unwrap();
+    assert!(call.contains("hello from x8ai"), "{call}");
+
+    // One connection at a time.
+    let mut second = connect(&socket);
+    assert!(second.exits_within(Duration::from_secs(3)));
+    assert!(
+        client
+            .ask(r#"{"jsonrpc":"2.0","id":3,"method":"ping"}"#)
+            .is_some()
+    );
+
+    // The run's end hangs up, and its socket goes.
+    runtime.stop(1);
+    assert!(client.exits_within(Duration::from_secs(3)));
+    assert!(!socket.exists());
 }

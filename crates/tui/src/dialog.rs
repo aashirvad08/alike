@@ -24,6 +24,8 @@ pub enum FormFor {
     },
     SkillAdd,
     SkillEdit(String),
+    /// The note with context for an agent.
+    ContextNote,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -217,8 +219,16 @@ pub enum PickFor {
     Agent(Use),
     /// Which secret variable of a server to save.
     Secret(String),
-    /// Which space gets this space's add-ons.
+    /// Which space gets something of this space's.
     Share,
+    /// What goes to that space (several), by id (ADR 0027).
+    ShareWhat(String),
+    /// The sessions context is taken from (several), for one (ADR 0027).
+    ContextFrom,
+    /// The session context is given to (one).
+    ContextTo,
+    /// What of each session goes (several).
+    ContextParts,
 }
 
 #[derive(Debug, Clone)]

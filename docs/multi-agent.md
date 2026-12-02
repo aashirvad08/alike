@@ -191,6 +191,61 @@ trailing newline. Pure functions in `src/agents/context.ts` compose and clean
 it; the terminal's text is read through `TerminalReader`
 (`src/terminal/terminals.ts`), so only `src/terminal/` touches the emulator.
 
+**In `x8ai`** (ADR 0027) the text is the same, word for word
+(`crates/tui/src/context.rs`, tested against the app's output). It is composed
+in boxes: `x` on a session in the Agents panel gives it context from the
+space's other sessions (all ticked), `X` gives its context to a running session
+chosen next, and `/get [agent]` and `/give [agent]` on the Welcome do the same
+for that agent's session in the open space (by name, id or part of the branch;
+without one, the focused agent's, or the only session). Then the parts, then a
+note; a last question shows the receiver, the size and the text's first lines,
+and `y` pastes it and shows the receiver. Two differences from the app: the
+text is not edited before it is sent (it can be, in the agent's input, before
+Enter), and a receiver that is not running is not started for it.
+
+## Workers: an agent starts agents (ADR 0026)
+
+In `x8ai`, an agent launched with `w` in the Agents panel can start other
+agents, its workers, each in a pane beside it that the user watches. It does
+so through `x8ai`'s own MCP server (docs/mcp.md). Built in roadmap step T7.
+
+- **A worker is an ordinary session**, made exactly as Enter on its agent's row
+  would make it: that row's model, MCP servers and skills, in a worktree of its
+  own on a new branch from the commit the user has checked out. It is listed in
+  the Agents panel, reviewed with `c` and removed only by the user. It never
+  gets `x8ai`'s own server, so workers do not start workers.
+- **Only what is allowed already:** a trusted Git repository, an agent that is
+  installed and allowed in the folder with its launch choices, and its MCP
+  servers allowed too. Anything else is refused with the reason, and no
+  question box opens: one that opened while the user typed elsewhere could be
+  answered by accident.
+- **Its task is its first prompt**, one argument before every other the app
+  adds: `claude "<task>"`, `codex "<task>"`. It holds a space and does not
+  begin with `-`, so it is never read as one of the agent's commands or
+  options, and it has no control characters but newlines and tabs (at most
+  16 KiB). OpenCode documents no way to give its full-screen interface a first
+  prompt, and a bare argument is a project folder to it, so it is refused as
+  a worker.
+- **Where it goes:** the first worker splits the orchestrator's pane side by
+  side, and each next one goes below the last worker still there, so they
+  share one column. When that would leave a pane under 20 columns or 5 rows,
+  it goes to a new tab behind the others. The keys stay where they are.
+- **Limits:** 6 workers running at a time per orchestrator, 20 started while
+  `x8ai` runs.
+- **Watching them:** `list_agents` and `wait_for_agents` give each worker's
+  state. A running worker is `working` while its screen changes and `waiting`
+  once it has been still for 10 s: it finished, or it is asking the user
+  something (agents keep redrawing while they work). This is a guess from the
+  screen; `read_agent` gives the last lines of its screen and scrollback to
+  tell. `wait_for_agents` returns when one of the workers stops working, or
+  after at most 50 s, under the time agents wait for a tool.
+- **Reviewing and stopping them:** `agent_changes` gives a worker's branch,
+  commits, files and diff (cut at 40 KB, without escape characters), as `c`
+  shows them; `stop_agent` stops it as `s` does. The orchestrator reaches only
+  its own workers, never another pane, cannot type into a worker, and cannot
+  remove one: that is the user's. To use a worker's work, it merges or
+  cherry-picks the worker's branch with Git in its own worktree.
+
 ## Security boundaries
 
 | Rule | How |

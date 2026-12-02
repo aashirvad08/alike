@@ -9,6 +9,7 @@
 //! app's stores (`spaces.rs`).
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use x8ai_agents::adapter::{self, AgentMcpServer, AgentMcpTransport, AgentSkill, ConfigureError};
 use x8ai_agents::discovery::find_executable;
@@ -21,7 +22,8 @@ use x8ai_core::mcp::McpServerTransport;
 use x8ai_core::model::ModelSelection;
 use x8ai_core::skill::{Skill, SkillRef};
 use x8ai_git::{Changes, FileStatus, Git, Repository};
-use x8ai_mcp::{Launch, Selection, selection};
+use x8ai_mcp::builtin::Tools;
+use x8ai_mcp::{BuiltIn, Launch, Selection, selection};
 use x8ai_workspace::TrustStore;
 
 use crate::services::Services;
@@ -350,6 +352,7 @@ impl Agents {
         plan: LaunchPlan,
         cwd: &Path,
         selection: &Selection,
+        workers: Option<Arc<dyn Tools>>,
         trust: &TrustStore,
         approvals: &x8ai_mcp::Approvals,
     ) -> Result<LaunchPlan, String> {
@@ -361,7 +364,24 @@ impl Agents {
                 .map_err(|e| format!("MCP: {e}"))?;
             launches.extend(Launch::new(prepared, env, cwd.to_owned()));
         }
-        let endpoints = if launches.is_empty() {
+        // x8ai's own server, to start agents in panes (ADR 0026).
+        let built_in = match workers {
+            Some(tools) => Some(
+                BuiltIn::authorize(
+                    crate::workers::server_id(),
+                    crate::workers::VERSION,
+                    &plan.workspace,
+                    trust,
+                    approvals,
+                    "x8ai",
+                    env!("CARGO_PKG_VERSION"),
+                    tools,
+                )
+                .map_err(|e| e.to_string())?,
+            ),
+            None => None,
+        };
+        let endpoints = if launches.is_empty() && built_in.is_none() {
             Vec::new()
         } else {
             let authorized =
@@ -369,7 +389,7 @@ impl Agents {
                     .map_err(|e| e.to_string())?;
             services
                 .mcp
-                .start(session.0, &authorized, launches)
+                .start_with(session.0, &authorized, launches, built_in)
                 .map_err(|e| format!("MCP: {e}"))?
         };
         let bridge =
@@ -396,6 +416,21 @@ impl Agents {
                     }
                 },
             })
+            .chain(
+                endpoints
+                    .iter()
+                    .filter(|e| e.id.as_str() == x8ai_core::mcp::WORKERS_SERVER)
+                    .map(|e| AgentMcpServer {
+                        id: e.id.clone(),
+                        transport: AgentMcpTransport::Stdio {
+                            command: bridge.clone(),
+                            args: vec![
+                                x8ai_mcp::bridge::FLAG.to_owned(),
+                                e.socket.display().to_string(),
+                            ],
+                        },
+                    }),
+            )
             .collect();
         adapter::attach_mcp(plan, &definition.capabilities.mcp_transports, &servers).map_err(|e| {
             services.mcp.stop(session.0);

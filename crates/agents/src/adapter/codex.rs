@@ -62,6 +62,12 @@ impl AgentAdapter for Codex {
         CONTROLLED.contains(&variable)
     }
 
+    /// `codex "<task>"` starts an interactive session with it (`codex
+    /// --help`: `Usage: codex [OPTIONS] [PROMPT]`).
+    fn first_prompt(&self, task: &str) -> Option<Vec<String>> {
+        Some(vec![task.to_owned()])
+    }
+
     fn configure(
         &self,
         provider: &ModelProviderDefinition,

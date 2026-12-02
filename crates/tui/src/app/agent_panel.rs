@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use x8ai_agents::adapter;
 use x8ai_agents::{AgentSession, LaunchPlan, SessionState};
-use x8ai_core::agent::{AgentSessionId, SessionConfiguration};
+use x8ai_core::agent::{AgentDefinition, AgentSessionId, SessionConfiguration};
 use x8ai_core::mcp::{McpEnvSource, McpScope};
 use x8ai_core::model::CredentialState;
 use x8ai_core::skill::SkillScope;
@@ -32,6 +32,17 @@ use crate::dialog::{PickFor, PickOption, Picker};
 use crate::pane::{Pane, PaneId};
 use crate::space::{Focus, Kind, PanelRow, Sidebar, Slot};
 use crate::welcome::tilde;
+
+/// What a run of an agent gets besides its session's own choices.
+pub(super) struct Run<'a> {
+    /// `x8ai`'s own MCP server, to start agents (ADR 0026).
+    pub workers: bool,
+    /// Its first prompt, for a worker.
+    pub task: Option<&'a str>,
+    /// Its pane's title.
+    pub title: String,
+    pub size: x8ai_core::terminal::TerminalSize,
+}
 
 /// Which row stays selected when the panel is read again.
 #[derive(PartialEq, Eq)]
@@ -153,6 +164,11 @@ impl App {
                     self.pick_skills(agent.definition.id.as_str());
                 }
             }
+            KeyCode::Char('w') => {
+                if let Some(PanelRow::Agent(agent)) = row {
+                    self.toggle_workers(agent.definition.id.as_str());
+                }
+            }
             KeyCode::Char('c') => {
                 if let Some(session) = session {
                     self.review(&session);
@@ -171,6 +187,16 @@ impl App {
             KeyCode::Char('d') | KeyCode::Delete => {
                 if let Some(session) = session {
                     self.ask_remove(&session);
+                }
+            }
+            KeyCode::Char('x') => {
+                if let Some(session) = session {
+                    self.context_for(session.id);
+                }
+            }
+            KeyCode::Char('X') => {
+                if let Some(session) = session {
+                    self.context_from(session.id);
                 }
             }
             _ => {}
@@ -247,7 +273,7 @@ impl App {
                 }
             };
         let names: Vec<String> = skills.iter().map(|s| s.name.clone()).collect();
-        if !self.approved_or_ask(&plan, &selection, &names, then) {
+        if !self.approved_or_ask(&plan, &selection, &names, draft.workers, then) {
             return;
         }
         let trust = self.spaces.trust_store();
@@ -262,6 +288,9 @@ impl App {
         }
         let mut plan = plan;
         plan.mcp = selection.attached.clone();
+        if draft.workers {
+            plan.mcp.push(crate::workers::server_id());
+        }
         plan.skills = skills
             .iter()
             .map(x8ai_core::skill::Skill::reference)
@@ -277,12 +306,14 @@ impl App {
 
     /// Asks to allow what is not allowed yet in the plan's folder: the
     /// agent's launch (its program, and its provider if a model was chosen),
-    /// and MCP servers as they would run. Returns whether all is allowed.
+    /// MCP servers as they would run, and starting agents with `x8ai`'s own
+    /// server if it gets that (`workers`). Returns whether all is allowed.
     fn approved_or_ask(
         &mut self,
         plan: &LaunchPlan,
         selection: &Selection,
         skills: &[String],
+        workers: bool,
         then: Then,
     ) -> bool {
         let agent = !self.spaces.is_approved(plan);
@@ -292,10 +323,16 @@ impl App {
                 .into_iter()
                 .cloned()
                 .collect();
-        if !agent && servers.is_empty() {
+        let workers = workers
+            && !approvals.is_built_in_approved(
+                &plan.workspace,
+                x8ai_core::mcp::WORKERS_SERVER,
+                crate::workers::VERSION,
+            );
+        if !agent && servers.is_empty() && !workers {
             return true;
         }
-        self.ask_approve(plan.clone(), agent, servers, skills, then);
+        self.ask_approve(plan.clone(), agent, servers, workers, skills, then);
         false
     }
 
@@ -364,57 +401,10 @@ impl App {
                 })
                 .collect()
         };
-        if !self.approved_or_ask(&asked, &selection, &skill_names, Then::Run(id)) {
+        let workers = crate::workers::wanted(&record.mcp);
+        if !self.approved_or_ask(&asked, &selection, &skill_names, workers, Then::Run(id)) {
             return;
         }
-        // Its skills exactly as recorded: a removed or changed one stops it here.
-        let skills = match crate::agents::Agents::skills_run(&mut self.services, &record.skills) {
-            Ok(skills) => skills,
-            Err(error) => return fail(self, error),
-        };
-        // The session's model, with the key as saved now.
-        let plan = match self.agents.plan_with(
-            record.agent.as_str(),
-            &root,
-            record.model.as_ref(),
-            &self.services,
-            Key::Read,
-        ) {
-            Ok(plan) => plan,
-            Err(error) => return fail(self, error),
-        };
-        let trust = self.spaces.trust_store();
-        let approvals = self.services.mcp_approvals();
-        if let Err(denied) = x8ai_mcp::authorize(&root, &selection.prepared, &trust, &approvals) {
-            return fail(self, denied.to_string());
-        }
-        let plan = match self.agents.start_mcp(
-            &self.services,
-            id,
-            &definition,
-            plan,
-            &record.cwd,
-            &selection,
-            &trust,
-            &approvals,
-        ) {
-            Ok(plan) => plan,
-            Err(error) => return fail(self, error),
-        };
-        let plan = match adapter::attach_skills(plan, &skills) {
-            Ok(plan) => plan,
-            Err(error) => {
-                self.services.mcp.stop(id.0);
-                return fail(self, error.to_string());
-            }
-        };
-        let authorized = match self.spaces.authorize(&plan) {
-            Ok(authorized) => authorized,
-            Err(denied) => {
-                self.services.mcp.stop(id.0);
-                return fail(self, denied.to_string());
-            }
-        };
         let size = replace
             .and_then(|old| {
                 let layout = self.space_layout()?;
@@ -425,27 +415,15 @@ impl App {
                 })
             })
             .unwrap_or_else(|| self.new_pane_size(at));
-        let pane = PaneId(self.next_pane);
-        self.next_pane += 1;
-        let events = Arc::new(AgentEvents {
-            pane: crate::pane::events(pane, self.tx.clone()),
-            mcp: self.services.mcp.clone(),
-            session: id.0,
-            run: self.services.mcp.run_token(id.0),
-        });
-        match self
-            .agents
-            .runtime
-            .run(&self.sessions, id, authorized, size, events)
-        {
-            Ok(session) => {
-                if let Some(pid) = session.pid() {
-                    self.services.mcp.set_owner(id.0, pid);
-                }
-                let slot = Slot {
-                    pane: Pane::new(pane, session, size),
-                    kind: Kind::Agent(id, record.name.clone()),
-                };
+        let run = Run {
+            workers,
+            task: None,
+            title: record.name.clone(),
+            size,
+        };
+        match self.start_agent(&record, &definition, &selection, run) {
+            Ok(slot) => {
+                let pane = slot.pane.id;
                 let view = &mut self.views[at];
                 match replace.filter(|&old| view.slot(old).is_some()) {
                     Some(old) => {
@@ -457,12 +435,88 @@ impl App {
                     None => view.add_tab(slot),
                 }
             }
-            Err(error) => {
-                self.services.mcp.stop(id.0);
-                self.complain(format!("{} could not start: {error}", record.name));
-            }
+            Err(error) => fail(self, error),
         }
         self.refresh_panel();
+    }
+
+    /// Runs `record`'s agent, already allowed, on a new pane, handed back to
+    /// be placed: with its model, the MCP servers of `selection`, its skills
+    /// as recorded, and what `run` adds. Trust and approval are checked again
+    /// first.
+    pub(super) fn start_agent(
+        &mut self,
+        record: &AgentSession,
+        definition: &AgentDefinition,
+        selection: &Selection,
+        run: Run<'_>,
+    ) -> Result<Slot, String> {
+        let id = record.id;
+        let root = &record.workspace;
+        // Its skills exactly as recorded: a removed or changed one stops it here.
+        let skills = crate::agents::Agents::skills_run(&mut self.services, &record.skills)?;
+        // The session's model, with the key as saved now.
+        let plan = self.agents.plan_with(
+            record.agent.as_str(),
+            root,
+            record.model.as_ref(),
+            &self.services,
+            Key::Read,
+        )?;
+        let trust = self.spaces.trust_store();
+        let approvals = self.services.mcp_approvals();
+        x8ai_mcp::authorize(root, &selection.prepared, &trust, &approvals)
+            .map_err(|denied| denied.to_string())?;
+        let tools = run.workers.then(|| {
+            Arc::new(crate::workers::WorkerTools::new(id, self.tx.clone()))
+                as Arc<dyn x8ai_mcp::builtin::Tools>
+        });
+        let plan = self.agents.start_mcp(
+            &self.services,
+            id,
+            definition,
+            plan,
+            &record.cwd,
+            selection,
+            tools,
+            &trust,
+            &approvals,
+        )?;
+        let stop_mcp = |app: &mut App, error: String| {
+            app.services.mcp.stop(id.0);
+            error
+        };
+        let plan =
+            adapter::attach_skills(plan, &skills).map_err(|e| stop_mcp(self, e.to_string()))?;
+        let plan = match run.task {
+            Some(task) => adapter::attach_first_prompt(plan, task)
+                .map_err(|e| stop_mcp(self, e.to_string()))?,
+            None => plan,
+        };
+        let authorized = self
+            .spaces
+            .authorize(&plan)
+            .map_err(|denied| stop_mcp(self, denied.to_string()))?;
+        let pane = PaneId(self.next_pane);
+        self.next_pane += 1;
+        let events = Arc::new(AgentEvents {
+            pane: crate::pane::events(pane, self.tx.clone()),
+            mcp: self.services.mcp.clone(),
+            session: id.0,
+            run: self.services.mcp.run_token(id.0),
+        });
+        let session = self
+            .agents
+            .runtime
+            .run(&self.sessions, id, authorized, run.size, events)
+            .map_err(|error| stop_mcp(self, format!("{} could not start: {error}", record.name)))?;
+        if let Some(pid) = session.pid() {
+            self.services.mcp.set_owner(id.0, pid);
+        }
+        Ok(Slot {
+            pane: Pane::new(pane, session, run.size),
+            kind: Kind::Agent(id, run.title),
+        })
     }
 
     // What the next launch gets
@@ -627,7 +681,47 @@ impl App {
             1 => parts.push("1 skill".to_owned()),
             n => parts.push(format!("{n} skills")),
         }
+        if draft.workers {
+            parts.push("workers".to_owned());
+        }
         (!parts.is_empty()).then(|| parts.join(" · "))
+    }
+
+    /// `w` on an agent: whether its next session can start agents in panes
+    /// beside it, with `x8ai`'s own MCP server (ADR 0026).
+    fn toggle_workers(&mut self, agent: &str) {
+        let Some(definition) = self.agents.definition(agent).cloned() else {
+            return;
+        };
+        let transports = &definition.capabilities.mcp_transports;
+        let support = adapter::mcp_support(agent, transports).and_then(|()| {
+            if transports.contains(&x8ai_core::mcp::McpTransportKind::Stdio) {
+                Ok(())
+            } else {
+                Err("it takes no stdio MCP servers".to_owned())
+            }
+        });
+        if let Err(reason) = support {
+            self.complain(format!(
+                "{} cannot start agents: {reason}.",
+                definition.name
+            ));
+            return;
+        }
+        let Some(draft) = self.draft_mut(agent) else {
+            return;
+        };
+        draft.workers = !draft.workers;
+        let on = draft.workers;
+        self.refresh_panel();
+        self.say(if on {
+            format!(
+                "{}'s next session can start agents allowed here, each in a pane beside it.",
+                definition.name
+            )
+        } else {
+            format!("{}'s next session starts no agents.", definition.name)
+        });
     }
 
     // Questions
@@ -668,6 +762,7 @@ impl App {
         plan: LaunchPlan,
         agent: bool,
         servers: Vec<Prepared>,
+        workers: bool,
         skills: &[String],
         then: Then,
     ) {
@@ -708,6 +803,12 @@ impl App {
         for prepared in &servers {
             lines.push(describe_server(prepared, &name));
         }
+        if workers {
+            lines.push(format!(
+                "x8ai (built in): {name} may start agents already allowed in this folder, up to {} at a time, each in a pane beside it and a worktree of its own, and read their screens and changes. Each uses your provider account.",
+                crate::workers::MAX_RUNNING
+            ));
+        }
         if !skills.is_empty() {
             lines.push(format!(
                 "Skills: {} (instructions only: they run nothing).",
@@ -720,6 +821,12 @@ impl App {
                 format!(
                     "{name} runs as you, with access to your files, network and credentials, as if you started it in a terminal yourself. This allows it in this folder only: r in the Agents panel takes it back."
                 ),
+            )
+        } else if servers.is_empty() {
+            (
+                format!("Allow {name} to start agents in “{}”?", self.current.name),
+                "This allows it in this folder only: stopping trusting the folder takes it back."
+                    .to_owned(),
             )
         } else {
             let what = match servers.as_slice() {
@@ -736,7 +843,7 @@ impl App {
             title,
             lines,
             yes: "allow",
-            ask: Ask::Approve(Box::new(plan), agent, servers, then),
+            ask: Ask::Approve(Box::new(plan), agent, servers, workers, then),
         });
     }
 
@@ -793,6 +900,7 @@ impl App {
         plan: &LaunchPlan,
         agent: bool,
         servers: &[Prepared],
+        workers: bool,
         then: Then,
     ) {
         let root = &plan.workspace;
@@ -813,6 +921,16 @@ impl App {
                 self.complain(format!("Could not allow the MCP servers: {error}"));
                 return;
             }
+        }
+        if workers
+            && let Err(error) = self.services.mcp_approvals().approve_built_in(
+                root,
+                x8ai_core::mcp::WORKERS_SERVER,
+                crate::workers::VERSION,
+            )
+        {
+            self.complain(format!("Could not allow starting agents: {error}"));
+            return;
         }
         self.go_on(Some(then));
     }
@@ -1070,7 +1188,7 @@ impl App {
 impl App {
     /// Marks the agent panes `which` picks as hung up from outside, so their
     /// exit is looked for.
-    fn mark_stopping(&mut self, which: impl Fn(&Kind) -> bool) {
+    pub(super) fn mark_stopping(&mut self, which: impl Fn(&Kind) -> bool) {
         for slot in self.views.iter_mut().flat_map(|v| &mut v.slots) {
             if which(&slot.kind) {
                 slot.pane.mark_stopping();
