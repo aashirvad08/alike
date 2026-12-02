@@ -35,6 +35,11 @@ pub fn terminal_setup(
     mac: &Mac,
     off: Option<&Path>,
 ) -> TerminalSetup {
+    // It goes in comments: a line break in a folder's name would end one.
+    let title: String = title
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
     let mut env: Vec<(String, String)> = addons
         .iter()
         .flat_map(|a| a.env)
@@ -61,9 +66,13 @@ pub fn terminal_setup(
         };
     }
     // The stand-ins first, the folder once: `${path:#…}` drops it where it was.
+    // Under zsh's own rules, whatever options the user's files set.
     let first_on_path = off.map_or_else(String::new, |off| {
         let off = quote(&off.display().to_string());
-        format!("\n# Programs turned off here: their stand-ins come first.\npath=({off} ${{path:#{off}}})\n")
+        format!(
+            "\n# Programs turned off here: their stand-ins come first.\n\
+             () {{ emulate -L zsh; path=({off} ${{path:#{off}}}) }}\n"
+        )
     });
     env.push(("ZDOTDIR".to_owned(), dir.display().to_string()));
     env.push((
@@ -74,11 +83,13 @@ pub fn terminal_setup(
         "# Written by x8ai Workspace for {title}, and rewritten for every new terminal\n\
          # there: change your own files instead. Your own file runs here, as it always does.\n"
     );
+    // Unset, as zsh has it, when the user's files are in the home folder: theirs
+    // may set it only if it is not set yet.
     let reads = |name: &str| {
         format!(
-            "ZDOTDIR=$X8AI_USER_ZDOTDIR\n\
-             [[ -r \"$ZDOTDIR/{name}\" ]] && builtin source \"$ZDOTDIR/{name}\"\n\
-             X8AI_USER_ZDOTDIR=$ZDOTDIR\n"
+            "if [[ $X8AI_USER_ZDOTDIR == \"$HOME\" ]]; then unset ZDOTDIR; else ZDOTDIR=$X8AI_USER_ZDOTDIR; fi\n\
+             [[ -r \"${{ZDOTDIR:-$HOME}}/{name}\" ]] && builtin source \"${{ZDOTDIR:-$HOME}}/{name}\"\n\
+             X8AI_USER_ZDOTDIR=${{ZDOTDIR:-$HOME}}\n"
         )
     };
     let zshenv = format!(
@@ -88,7 +99,7 @@ pub fn terminal_setup(
          # Hands ZDOTDIR back to yours once the last startup file has run, so a zsh\n\
          # started inside reads only your own files.\n\
          _x8ai_done() {{\n\
-         \x20 if [[ $X8AI_USER_ZDOTDIR == $HOME ]]; then unset ZDOTDIR; else export ZDOTDIR=$X8AI_USER_ZDOTDIR; fi\n\
+         \x20 if [[ $X8AI_USER_ZDOTDIR == \"$HOME\" ]]; then unset ZDOTDIR; else export ZDOTDIR=$X8AI_USER_ZDOTDIR; fi\n\
          \x20 unset X8AI_USER_ZDOTDIR _x8ai_zdotdir\n\
          \x20 unfunction _x8ai_done\n\
          }}\n\
@@ -162,6 +173,7 @@ mod tests {
         Mac {
             home: "/Users/me".into(),
             path: Some(bin.display().to_string()),
+            config_home: None,
         }
     }
 
@@ -199,7 +211,9 @@ mod tests {
             None,
         );
         let zshrc = &setup.files.iter().find(|(n, _)| *n == ".zshrc").unwrap().1;
-        let own = zshrc.find("builtin source \"$ZDOTDIR/.zshrc\"").unwrap();
+        let own = zshrc
+            .find("builtin source \"${ZDOTDIR:-$HOME}/.zshrc\"")
+            .unwrap();
         let starship = zshrc.find("starship init zsh").unwrap();
         let highlighting = zshrc
             .find(&format!(
@@ -258,6 +272,7 @@ mod tests {
             &Mac {
                 home: home.clone(),
                 path: None,
+                config_home: None,
             },
             None,
         );
@@ -325,6 +340,7 @@ mod tests {
             &Mac {
                 home: home.clone(),
                 path: None,
+                config_home: None,
             },
             Some(&off),
         );
@@ -353,5 +369,92 @@ mod tests {
             "{printed}{}",
             String::from_utf8_lossy(&output.stderr)
         );
+    }
+
+    /// Runs the real zsh with the files of a space titled `title`, the user's
+    /// own files being `own`, and a program turned off; returns what `print`
+    /// prints.
+    fn zsh(title: &str, own: &[(&str, &str)], print: &str) -> Option<String> {
+        let zsh = PathBuf::from("/bin/zsh");
+        if !zsh.is_file() {
+            return None;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (home, space, off) = (
+            dir.path().join("home"),
+            dir.path().join("space"),
+            dir.path().join("off folder"),
+        );
+        for folder in [&home, &space, &off] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        for (name, text) in own {
+            let file = home.join(name);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, text).unwrap();
+        }
+        let setup = terminal_setup(
+            title,
+            &[],
+            &space,
+            &home,
+            &Mac {
+                home: home.clone(),
+                path: None,
+                config_home: None,
+            },
+            Some(&off),
+        );
+        for (name, text) in &setup.files {
+            fs::write(space.join(name), text).unwrap();
+        }
+        let output = Command::new(&zsh)
+            .args(["-l", "-i", "-c", print])
+            .current_dir(&home)
+            .env_clear()
+            .env("HOME", &home)
+            .env("TERM", "dumb")
+            .envs(setup.env.iter().cloned())
+            .output()
+            .unwrap();
+        let printed = String::from_utf8_lossy(&output.stdout);
+        Some(printed.lines().last().unwrap_or_default().to_owned())
+    }
+
+    /// A folder can be named anything, and its name is in the files.
+    #[test]
+    fn a_folders_name_is_never_run() {
+        let title = "app\nprint RAN >> $HOME/ran\r\nprint RAN >> $HOME/ran\n# (ws-abcdef)";
+        if let Some(printed) = zsh(title, &[], "[[ -e $HOME/ran ]] && print ran || print safe") {
+            assert_eq!(printed, "safe");
+        }
+    }
+
+    /// `ZDOTDIR` is not set when the user's `.zshenv` runs, as in any zsh of
+    /// theirs, so one that sets it only then still does.
+    #[test]
+    fn a_zshenv_that_sets_zdotdir_only_if_unset_still_does() {
+        let own = [
+            (".zshenv", "export ZDOTDIR=\"${ZDOTDIR:-$HOME/cfg}\"\n"),
+            (".zshrc", "which=home\n"),
+            ("cfg/.zshrc", "which=cfg\n"),
+        ];
+        let print = "print -r -- \"$which|${ZDOTDIR#$HOME/}|${HISTFILE#$HOME/}\"";
+        if let Some(printed) = zsh("app", &own, print) {
+            assert_eq!(printed, "cfg|cfg|cfg/.zsh_history");
+        }
+    }
+
+    /// The `PATH` is kept whole under options that change what `$path` means.
+    #[test]
+    fn the_path_is_whole_under_the_users_options() {
+        let own = [(
+            ".zshrc",
+            "path=(/usr/bin /bin '/a folder/bin')\nsetopt KSH_ARRAYS SH_WORD_SPLIT\n",
+        )];
+        let print = "emulate zsh; print -r -- \"${#path}|$path[-1]|${path[1]:t}\"";
+        if let Some(printed) = zsh("app", &own, print) {
+            assert_eq!(printed, "4|/a folder/bin|off folder");
+        }
     }
 }

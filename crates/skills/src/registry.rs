@@ -48,23 +48,40 @@ struct File {
 #[derive(Debug)]
 pub struct SkillRegistry {
     file: PathBuf,
+    /// Why the file could not be read: it is not written over then, as what it
+    /// holds is not known.
+    unreadable: Option<String>,
     builtin: Vec<Skill>,
     user: Vec<Skill>,
 }
 
 impl SkillRegistry {
     /// Loads the user's skills; a missing file is none. A damaged file is set
-    /// aside; an entry that does not validate, claims to be built in, or reuses a
+    /// aside; one that cannot be read now is left as it is, and not written over;
+    /// an entry that does not validate, claims to be built in, or reuses a
     /// built-in id is dropped. Returns warnings for each.
     pub fn load(file: PathBuf) -> (Self, Vec<String>) {
         let builtin = builtin();
         let mut warnings = Vec::new();
         let mut user: Vec<Skill> = Vec::new();
-        let parsed = match fs::metadata(&file) {
+        let mut unreadable = None;
+        let read = fs::metadata(&file).and_then(|m| {
+            if m.len() > MAX_FILE_BYTES {
+                return Ok(Err(format!("{} bytes is too large", m.len())));
+            }
+            fs::read(&file).map(Ok)
+        });
+        let parsed = match read {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(e.to_string()),
-            Ok(m) if m.len() > MAX_FILE_BYTES => Err(format!("{} bytes is too large", m.len())),
-            Ok(_) => fs::read(&file).map_err(|e| e.to_string()).and_then(|b| {
+            Err(e) => {
+                warnings.push(format!(
+                    "{} could not be read ({e}); it is left as it is",
+                    file.display()
+                ));
+                unreadable = Some(e.to_string());
+                Ok(None)
+            }
+            Ok(bytes) => bytes.and_then(|b| {
                 serde_json::from_slice::<File>(&b)
                     .map(Some)
                     .map_err(|e| e.to_string())
@@ -118,11 +135,22 @@ impl SkillRegistry {
         (
             Self {
                 file,
+                unreadable,
                 builtin,
                 user,
             },
             warnings,
         )
+    }
+
+    /// Reads the file again: another x8ai may have changed it. Keeps what is
+    /// held when it cannot be read; returns the warnings.
+    pub fn reload(&mut self) -> Vec<String> {
+        let (read, warnings) = Self::load(self.file.clone());
+        if read.unreadable.is_none() {
+            *self = read;
+        }
+        warnings
     }
 
     /// Built-in skills, then the user's.
@@ -239,6 +267,11 @@ impl SkillRegistry {
             path: self.file.display().to_string(),
             detail: e.to_string(),
         };
+        if let Some(reason) = &self.unreadable {
+            return Err(io(std::io::Error::other(format!(
+                "it could not be read ({reason}), so it is not written over"
+            ))));
+        }
         let json = serde_json::to_vec_pretty(&File {
             version: VERSION,
             skills: self
@@ -252,7 +285,9 @@ impl SkillRegistry {
             fs::create_dir_all(dir).map_err(io)?;
             fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(io)?;
         }
-        let temp = self.file.with_extension("json.tmp");
+        let temp = self
+            .file
+            .with_extension(format!("json.tmp-{}", std::process::id()));
         let mut out = fs::OpenOptions::new()
             .write(true)
             .create(true)

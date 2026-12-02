@@ -76,6 +76,12 @@ pub trait SecretStore: Send + Sync {
     fn contains(&self, account: &str) -> Result<bool, Error>;
     /// Removes the credential; removing one that does not exist is not an error.
     fn remove(&self, account: &str) -> Result<(), Error>;
+    /// Which version of the credential the store has, without reading it, or
+    /// `None` if it has none. Changes when the credential is replaced; a store
+    /// that cannot tell (this default) gives the same answer for every version.
+    fn version(&self, account: &str) -> Result<Option<String>, Error> {
+        self.contains(account).map(|has| has.then(String::new))
+    }
 }
 
 /// The login Keychain, one generic password per account, all under `service`.
@@ -145,6 +151,13 @@ mod keychain {
         }
 
         fn contains(&self, account: &str) -> Result<bool, Error> {
+            self.version(account).map(|version| version.is_some())
+        }
+
+        /// The item's modification date, read with its other attributes but not
+        /// its data, so the user is not asked for their password. To the second:
+        /// a key replaced within a second of the last change goes unnoticed.
+        fn version(&self, account: &str) -> Result<Option<String>, Error> {
             let found = ItemSearchOptions::new()
                 .class(ItemClass::generic_password())
                 .service(&self.service)
@@ -152,8 +165,12 @@ mod keychain {
                 .load_attributes(true)
                 .search();
             match found {
-                Ok(items) => Ok(!items.is_empty()),
-                Err(error) if error.code() == NOT_FOUND => Ok(false),
+                Ok(items) => Ok(items.first().map(|item| {
+                    item.simplify_dict()
+                        .and_then(|attributes| attributes.get("mdat").cloned())
+                        .unwrap_or_default()
+                })),
+                Err(error) if error.code() == NOT_FOUND => Ok(None),
                 Err(error) => Err(keychain_error(&error)),
             }
         }
@@ -189,15 +206,24 @@ impl SecretStore for Keychain {
 /// app run rather than at every launch: each read by an app macOS does not
 /// recognize (an unsigned build, rebuilt) asks the user for their password.
 /// Saving and removing go through to the store and update what is kept, so a
-/// removed key is never used again. Only values are kept, never their absence:
-/// a key saved elsewhere is still found.
+/// removed or replaced key is never used again, whoever changed it: before a
+/// kept one is used, the store is asked (without reading it) which version it
+/// has. Only values are kept, never their absence: a key saved elsewhere is
+/// still found.
 pub struct Cached {
     store: Box<dyn SecretStore>,
-    kept: Mutex<HashMap<String, SecretValue>>,
+    kept: Mutex<HashMap<String, Kept>>,
     /// Held while reading from the store, so reads at the same moment (two
     /// launches, or a view started twice) wait for the first one and share its
     /// answer instead of each asking the user.
     reading: Mutex<()>,
+}
+
+#[derive(Clone)]
+struct Kept {
+    value: SecretValue,
+    /// The store's version of it, if the store could say.
+    version: Option<String>,
 }
 
 impl Cached {
@@ -209,39 +235,75 @@ impl Cached {
         }
     }
 
-    fn kept(&self) -> std::sync::MutexGuard<'_, HashMap<String, SecretValue>> {
+    fn kept(&self) -> std::sync::MutexGuard<'_, HashMap<String, Kept>> {
         self.kept.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The value kept, unless the store no longer has it or has another version
+    /// (another x8ai removed or replaced it), which forgets it. A store that
+    /// cannot say counts as having the one kept.
+    fn still_kept(&self, account: &str) -> Option<SecretValue> {
+        let kept = self.kept().get(account).cloned()?;
+        let changed = match self.store.version(account) {
+            Ok(None) => true,
+            Ok(Some(now)) => kept.version.as_ref().is_some_and(|version| *version != now),
+            Err(_) => false,
+        };
+        if changed {
+            let mut all = self.kept();
+            // Unless it was saved again meanwhile.
+            if all.get(account).is_some_and(|k| k.version == kept.version) {
+                all.remove(account);
+            }
+            return None;
+        }
+        Some(kept.value)
+    }
+
+    fn keep(&self, account: &str, value: &SecretValue, version: Option<String>) {
+        let kept = Kept {
+            value: value.clone(),
+            version,
+        };
+        self.kept().insert(account.to_owned(), kept);
     }
 }
 
 impl SecretStore for Cached {
     fn set(&self, account: &str, value: &SecretValue) -> Result<(), Error> {
+        let _one_at_a_time = self.reading.lock().unwrap_or_else(PoisonError::into_inner);
         self.store.set(account, value)?;
-        self.kept().insert(account.to_owned(), value.clone());
+        let version = self.store.version(account).ok().flatten();
+        self.keep(account, value, version);
         Ok(())
     }
     fn get(&self, account: &str) -> Result<Option<SecretValue>, Error> {
-        if let Some(value) = self.kept().get(account) {
-            return Ok(Some(value.clone()));
+        if let Some(value) = self.still_kept(account) {
+            return Ok(Some(value));
         }
         let _one_at_a_time = self.reading.lock().unwrap_or_else(PoisonError::into_inner);
         // Read by whoever held the lock before.
-        if let Some(value) = self.kept().get(account) {
-            return Ok(Some(value.clone()));
+        if let Some(kept) = self.kept().get(account) {
+            return Ok(Some(kept.value.clone()));
         }
+        // The version before the value: if it changes in between, the next use
+        // reads it again rather than keeping an old value as the new version.
+        let version = self.store.version(account).ok().flatten();
         let value = self.store.get(account)?;
         if let Some(value) = &value {
-            self.kept().insert(account.to_owned(), value.clone());
+            self.keep(account, value, version);
         }
         Ok(value)
     }
     fn contains(&self, account: &str) -> Result<bool, Error> {
-        if self.kept().contains_key(account) {
+        if self.still_kept(account).is_some() {
             return Ok(true);
         }
         self.store.contains(account)
     }
     fn remove(&self, account: &str) -> Result<(), Error> {
+        // After a read that is under way, which would keep it again.
+        let _one_at_a_time = self.reading.lock().unwrap_or_else(PoisonError::into_inner);
         self.kept().remove(account);
         self.store.remove(account)
     }
@@ -250,28 +312,38 @@ impl SecretStore for Cached {
 /// Credentials in memory only, for tests and for a machine without a store.
 #[derive(Debug, Default)]
 pub struct MemoryStore {
-    values: Mutex<HashMap<String, SecretValue>>,
+    values: Mutex<Memory>,
 }
+
+/// Each value with the number of the save that stored it, and how many saves
+/// there have been.
+type Memory = (HashMap<String, (SecretValue, u64)>, u64);
 
 impl SecretStore for MemoryStore {
     fn set(&self, account: &str, value: &SecretValue) -> Result<(), Error> {
-        self.lock().insert(account.to_owned(), value.clone());
+        let mut guard = self.lock();
+        let (values, saves) = &mut *guard;
+        *saves += 1;
+        values.insert(account.to_owned(), (value.clone(), *saves));
         Ok(())
     }
     fn get(&self, account: &str) -> Result<Option<SecretValue>, Error> {
-        Ok(self.lock().get(account).cloned())
+        Ok(self.lock().0.get(account).map(|(value, _)| value.clone()))
     }
     fn contains(&self, account: &str) -> Result<bool, Error> {
-        Ok(self.lock().contains_key(account))
+        Ok(self.lock().0.contains_key(account))
     }
     fn remove(&self, account: &str) -> Result<(), Error> {
-        self.lock().remove(account);
+        self.lock().0.remove(account);
         Ok(())
+    }
+    fn version(&self, account: &str) -> Result<Option<String>, Error> {
+        Ok(self.lock().0.get(account).map(|(_, save)| save.to_string()))
     }
 }
 
 impl MemoryStore {
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, SecretValue>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Memory> {
         self.values.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
@@ -310,6 +382,9 @@ mod tests {
         fn remove(&self, account: &str) -> Result<(), Error> {
             self.store.remove(account)
         }
+        fn version(&self, account: &str) -> Result<Option<String>, Error> {
+            self.store.version(account)
+        }
     }
 
     #[test]
@@ -342,6 +417,47 @@ mod tests {
         // Absence is not kept: a key saved elsewhere is found.
         inner.store.set("openai", &key).unwrap();
         assert_eq!(cached.get("openai").unwrap(), Some(key));
+    }
+
+    #[test]
+    fn a_kept_key_removed_by_another_process_is_not_used() {
+        let inner = std::sync::Arc::new(Counting::default());
+        let key = SecretValue::new("sk-test-not-a-real-key").unwrap();
+        inner.store.set("openai", &key).unwrap();
+        let cached = Cached::new(Box::new(inner.clone()));
+        assert_eq!(cached.get("openai").unwrap(), Some(key));
+        // Not through this cache.
+        inner.store.remove("openai").unwrap();
+        assert!(!cached.contains("openai").unwrap());
+        assert_eq!(cached.get("openai").unwrap(), None);
+        let other = SecretValue::new("sk-test-another-key").unwrap();
+        inner.store.set("openai", &other).unwrap();
+        assert_eq!(cached.get("openai").unwrap(), Some(other));
+    }
+
+    #[test]
+    fn a_kept_key_replaced_by_another_process_is_read_again() {
+        let inner = std::sync::Arc::new(Counting::default());
+        let key = SecretValue::new("sk-test-not-a-real-key").unwrap();
+        inner.store.set("openai", &key).unwrap();
+        let cached = Cached::new(Box::new(inner.clone()));
+        let reads = || inner.reads.load(std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(cached.get("openai").unwrap(), Some(key.clone()));
+        assert_eq!(cached.get("openai").unwrap(), Some(key));
+        assert_eq!(reads(), 1);
+
+        // Not through this cache.
+        let other = SecretValue::new("sk-test-another-key").unwrap();
+        inner.store.set("openai", &other).unwrap();
+        assert_eq!(cached.get("openai").unwrap(), Some(other.clone()));
+        assert_eq!(cached.get("openai").unwrap(), Some(other));
+        assert_eq!(reads(), 2);
+
+        // Its own saves are known without a read.
+        let third = SecretValue::new("sk-test-third-key").unwrap();
+        cached.set("openai", &third).unwrap();
+        assert_eq!(cached.get("openai").unwrap(), Some(third));
+        assert_eq!(reads(), 2);
     }
 
     #[test]

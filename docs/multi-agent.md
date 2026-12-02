@@ -126,11 +126,23 @@ not running ─Remove (asks)─▶ worktree removed; branch deleted if it has no
 dialog that says what goes:
 
 - uncommitted changes are discarded only if the user confirms (`discard`);
-  otherwise removal is refused;
+  otherwise removal is refused. So are Git submodules checked out in it: their
+  repositories are in the worktree's Git directory, and commits made inside them
+  go with it;
 - if the agent committed anything, its branch is kept with those commits and the
   dialog names it; only a branch with no commits beyond the base is deleted.
 
+What counts is what is on the branch, whether or not the worktree's folder is
+still there or its HEAD is on that branch. Commits made on a detached HEAD, which
+no branch has, are given one (`<branch>-detached`); a branch the agent made itself
+stays as it is.
+
 Nothing the agent committed is ever deleted by the app.
+
+**One agent per worktree, whichever process runs it.** The app and `x8ai` find
+each other's worktrees, so a running agent's worktree is locked
+(`<worktree>.lock`, `flock`). The other one refuses to run an agent in it, or to
+remove it, until the agent ends.
 
 ## Review model
 

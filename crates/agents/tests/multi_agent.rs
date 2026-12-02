@@ -12,7 +12,9 @@ use std::time::{Duration, Instant};
 use nix::sys::signal::kill;
 use nix::unistd::Pid;
 use x8ai_agents::isolation::Error as IsolationError;
-use x8ai_agents::{AgentRuntime, Isolation, LaunchPlan, SessionState, Worktree, authorize, plan};
+use x8ai_agents::{
+    AgentRuntime, Isolation, LaunchPlan, RunError, SessionState, Worktree, authorize, plan,
+};
 use x8ai_core::agent::{AgentDefinition, AgentSessionId, SessionConfiguration};
 use x8ai_core::id::IntegrationId;
 use x8ai_core::terminal::{TerminalExit, TerminalSize};
@@ -512,6 +514,216 @@ fn removing_a_worktree_keeps_the_branch_with_the_agents_commits() {
     assert!(f.git.branch_exists(&repo, &tree.branch).unwrap());
     let message = sh_git(&f.root, &["log", "-1", "--format=%s", &tree.branch]);
     assert_eq!(message, "work by agent-one");
+}
+
+/// A worktree whose agent committed `feature.txt` and has ended.
+fn with_a_commit(f: &mut Fixture) -> (AgentSessionId, Worktree, String) {
+    let (_, id, tree) = f.create("agent-one");
+    fs::write(tree.path.join("feature.txt"), "work\n").unwrap();
+    sh_git(&tree.path, &["add", "."]);
+    sh_git(&tree.path, &["commit", "-qm", "the work"]);
+    let commit = sh_git(&tree.path, &["rev-parse", "HEAD"]);
+    (id, tree, commit)
+}
+
+/// Whether some branch still has `commit`.
+fn on_a_branch(f: &Fixture, commit: &str) -> bool {
+    !sh_git(&f.root, &["branch", "--contains", commit]).is_empty()
+}
+
+#[test]
+fn a_worktree_whose_folder_is_gone_keeps_its_commits() {
+    for pruned in [false, true] {
+        let mut f = fixture();
+        let repo = f.repo();
+        let (_, tree, commit) = with_a_commit(&mut f);
+        fs::remove_dir_all(&tree.path).unwrap();
+        if pruned {
+            sh_git(&f.root, &["worktree", "prune"]);
+        }
+        let removal = f.isolation.remove(&f.git, &repo, &tree, false).unwrap();
+        assert!(on_a_branch(&f, &commit), "pruned: {pruned}");
+        assert_eq!(removal.kept_branch.as_deref(), Some(tree.branch.as_str()));
+        assert_eq!(removal.commits, 1);
+        assert_eq!(f.git.worktrees(&repo).unwrap().len(), 1);
+    }
+}
+
+#[test]
+fn commits_are_kept_wherever_the_worktrees_head_is() {
+    // HEAD moved off the branch that has the commits.
+    let mut f = fixture();
+    let repo = f.repo();
+    let (_, tree, commit) = with_a_commit(&mut f);
+    sh_git(&tree.path, &["checkout", "-q", "--detach", &tree.base]);
+    let removal = f.isolation.remove(&f.git, &repo, &tree, false).unwrap();
+    assert!(on_a_branch(&f, &commit));
+    assert_eq!(removal.kept_branch.as_deref(), Some(tree.branch.as_str()));
+    assert_eq!(removal.commits, 1);
+
+    // Committed on a detached HEAD: on no branch, until removal gives it one.
+    let mut f = fixture();
+    let repo = f.repo();
+    let (_, _, tree) = f.create("agent-one");
+    sh_git(&tree.path, &["checkout", "-q", "--detach"]);
+    sh_git(
+        &tree.path,
+        &["commit", "-q", "--allow-empty", "-m", "adrift"],
+    );
+    let commit = sh_git(&tree.path, &["rev-parse", "HEAD"]);
+    let removal = f.isolation.remove(&f.git, &repo, &tree, false).unwrap();
+    let kept = removal.kept_branch.expect("a branch with the commit");
+    assert_eq!(sh_git(&f.root, &["rev-parse", &kept]), commit);
+    assert_eq!(removal.commits, 1);
+    // The session's own branch had nothing on it.
+    assert!(!f.git.branch_exists(&repo, &tree.branch).unwrap());
+
+    // Committed on a branch the agent made itself: that one is named.
+    let mut f = fixture();
+    let repo = f.repo();
+    let (_, _, tree) = f.create("agent-one");
+    sh_git(&tree.path, &["checkout", "-q", "-b", "feature"]);
+    sh_git(
+        &tree.path,
+        &["commit", "-q", "--allow-empty", "-m", "theirs"],
+    );
+    let removal = f.isolation.remove(&f.git, &repo, &tree, false).unwrap();
+    assert_eq!(removal.kept_branch.as_deref(), Some("feature"));
+    assert_eq!(removal.commits, 1);
+    assert!(!f.git.branch_exists(&repo, &tree.branch).unwrap());
+}
+
+#[test]
+fn removing_a_missing_worktree_leaves_the_users_own_alone() {
+    let mut f = fixture();
+    let repo = f.repo();
+    let (_, tree, _) = with_a_commit(&mut f);
+    // The user's own worktree, on a disk that is not mounted now.
+    let theirs = f.root.parent().unwrap().join("disk");
+    let away = f.root.parent().unwrap().join("unmounted");
+    sh_git(
+        &f.root,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            &theirs.display().to_string(),
+        ],
+    );
+    fs::rename(&theirs, &away).unwrap();
+    fs::remove_dir_all(&tree.path).unwrap();
+    f.isolation.remove(&f.git, &repo, &tree, false).unwrap();
+    fs::rename(&away, &theirs).unwrap();
+    assert_eq!(sh_git(&theirs, &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn sessions_are_found_in_the_workspace_they_were_made_in() {
+    let mut f = fixture();
+    let (_, _, tree) = f.create("agent-one");
+    let whole = f.repo();
+    let inside = f.git.repository(&f.root.join("src")).unwrap().unwrap();
+    assert_eq!(f.isolation.find(&f.git, &whole).unwrap(), vec![tree]);
+    assert!(f.isolation.find(&f.git, &inside).unwrap().is_empty());
+}
+
+#[test]
+fn an_agent_never_starts_elsewhere_when_its_folder_is_gone() {
+    let mut f = fixture();
+    let (plan, id, tree) = f.create("agent-one");
+    fs::remove_dir_all(&tree.path).unwrap();
+    let authorized = authorize(&plan, &f.trust, &f.approvals).unwrap();
+    let result = f.runtime.run(
+        &f.sessions,
+        id,
+        authorized,
+        SIZE,
+        Arc::new(Recorder::default()),
+    );
+    assert!(result.is_err(), "started in {:?}", result.unwrap().cwd());
+}
+
+#[test]
+fn submodules_are_removed_only_when_the_user_says_so() {
+    let mut f = fixture();
+    let repo = f.repo();
+    let other = f.root.parent().unwrap().join("other");
+    fs::create_dir(&other).unwrap();
+    sh_git(&other, &["init", "-q"]);
+    sh_git(&other, &["commit", "-q", "--allow-empty", "-m", "other"]);
+    let (_, _, tree) = f.create("agent-one");
+    let url = other.display().to_string();
+    sh_git(
+        &tree.path,
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "--quiet",
+            "add",
+            &url,
+            "sub",
+        ],
+    );
+    sh_git(&tree.path, &["commit", "-qm", "a submodule"]);
+    assert!(f.git.changes(&tree.path, &tree.base).unwrap().submodules);
+    assert!(matches!(
+        f.isolation.remove(&f.git, &repo, &tree, false),
+        Err(IsolationError::HasSubmodules)
+    ));
+    let removal = f.isolation.remove(&f.git, &repo, &tree, true).unwrap();
+    assert!(!tree.path.exists());
+    assert_eq!(removal.kept_branch.as_deref(), Some(tree.branch.as_str()));
+}
+
+/// The app and `x8ai` find each other's worktrees, and neither knows which agents
+/// the other runs.
+#[test]
+fn a_worktree_another_process_runs_an_agent_in_is_left_alone() {
+    let mut f = fixture();
+    let repo = f.repo();
+    let (plan, id, tree) = f.create("agent-one");
+    let (session, _) = f.run(&plan, id);
+
+    let other = AgentRuntime::default();
+    let found = other.adopt(
+        "agent-one",
+        &f.root,
+        tree.path.clone(),
+        tree.clone(),
+        own_configuration(),
+    );
+    let authorized = || authorize(&plan, &f.trust, &f.approvals).unwrap();
+    let run = || {
+        other.run(
+            &f.sessions,
+            found,
+            authorized(),
+            SIZE,
+            Arc::new(Recorder::default()),
+        )
+    };
+    assert!(matches!(run(), Err(RunError::RunningElsewhere)));
+    assert!(matches!(
+        f.isolation.remove(&f.git, &repo, &tree, true),
+        Err(IsolationError::InUse)
+    ));
+    assert!(tree.path.is_dir());
+
+    // Free once it ends.
+    session.write(b"quit\n".to_vec()).unwrap();
+    assert!(session.wait_for_exit(TIMEOUT));
+    let again = run().expect("free again");
+    again.close();
+    assert!(again.wait_for_exit(TIMEOUT));
+    f.isolation.remove(&f.git, &repo, &tree, true).unwrap();
+    assert!(!tree.path.exists());
+    let left: Vec<_> = fs::read_dir(f.isolation.repository_dir(&repo))
+        .unwrap()
+        .flatten()
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
 }
 
 #[test]

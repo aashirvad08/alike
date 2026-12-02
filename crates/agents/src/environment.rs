@@ -16,6 +16,7 @@ use std::io::Read;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use nix::sys::signal::{Signal, killpg};
@@ -101,13 +102,20 @@ pub fn resolve(
         })?;
 
     let mut stdout = child.stdout.take().expect("stdout is piped");
-    let reader = std::thread::spawn(move || {
-        let mut output = Vec::new();
-        let _ = stdout
-            .by_ref()
-            .take(MAX_OUTPUT_BYTES as u64)
-            .read_to_end(&mut output);
-        output
+    let output = Arc::new(Mutex::new(Vec::new()));
+    let reader = std::thread::spawn({
+        let output = output.clone();
+        move || {
+            let mut buf = [0u8; 16 * 1024];
+            while let Ok(n @ 1..) = stdout.read(&mut buf) {
+                let mut output = output.lock().unwrap_or_else(PoisonError::into_inner);
+                let room = MAX_OUTPUT_BYTES.saturating_sub(output.len());
+                output.extend_from_slice(&buf[..n.min(room)]);
+                if room <= n {
+                    break;
+                }
+            }
+        }
     });
 
     let deadline = Instant::now() + timeout;
@@ -131,11 +139,25 @@ pub fn resolve(
     if let Ok(pid) = i32::try_from(child.id()) {
         let _ = killpg(Pid::from_raw(pid), Signal::SIGKILL);
     }
-    let output = reader.join().unwrap_or_default();
-    parse(&output, &marker).ok_or_else(|| Error::NoOutput {
-        shell: shown,
-        status: status.to_string(),
-    })
+    // So may something in a group of its own (a daemon), which nothing here ends:
+    // what is needed is read before that, so it is not waited for past the limit.
+    loop {
+        let ended = reader.is_finished();
+        let read = parse(
+            &output.lock().unwrap_or_else(PoisonError::into_inner),
+            &marker,
+        );
+        if let Some(vars) = read {
+            return Ok(vars);
+        }
+        if ended || Instant::now() >= deadline {
+            return Err(Error::NoOutput {
+                shell: shown,
+                status: status.to_string(),
+            });
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 /// The `env -0` output between the first two markers.

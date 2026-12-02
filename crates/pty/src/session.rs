@@ -1,5 +1,5 @@
 use std::io::{ErrorKind, Read, Write};
-use std::os::fd::RawFd;
+use std::os::fd::{AsRawFd, RawFd};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -27,6 +27,15 @@ pub const ACK_BYTES: u32 = 64 * 1024;
 /// How long a closed session's process gets to exit after SIGHUP before its
 /// process group is sent SIGKILL.
 pub const KILL_GRACE: Duration = Duration::from_secs(2);
+
+/// How long a closed session's process gets to exit after SIGHUP before it is
+/// told its input has ended, and how often it is told again. A shell that is hung
+/// up while it starts can wait for its first line all the same.
+const END_OF_INPUT: Duration = Duration::from_millis(200);
+
+/// Ctrl-D: the end of input, on a line of its own. Never Enter before it, which
+/// would run what is typed at a prompt, or answer a question.
+const EOT: u8 = 0x04;
 
 const READ_BUFFER: usize = 64 * 1024;
 
@@ -204,6 +213,14 @@ impl Session {
                 .map_err(|e| spawn_error(&e))?
         };
         let (command, program_path, cwd) = program.command();
+        // portable-pty would start it in the home folder instead: an agent
+        // allowed in one folder must never run in another.
+        if !cwd.is_dir() {
+            return Err(Error::Spawn(format!(
+                "there is no folder {}",
+                cwd.display()
+            )));
+        }
         let mut child = pair
             .slave
             .spawn_command(command)
@@ -229,7 +246,7 @@ impl Session {
                 .master
                 .try_clone_reader()
                 .map_err(|e| spawn_error(&e))?;
-            let writer = pair.master.take_writer().map_err(|e| spawn_error(&e))?;
+            let writer = writer(pair.master.as_ref()).map_err(|e| spawn_error(&e))?;
             spawn_thread("reader", id, {
                 let shared = shared.clone();
                 move || read_loop(reader, &shared)
@@ -365,8 +382,8 @@ impl Session {
 
     /// Hangs up the terminal: stops delivering events, sends SIGHUP to the process
     /// and the terminal's foreground job (the shell forwards it to its other jobs),
-    /// and sends SIGKILL to the process's group if it is still running after
-    /// [`KILL_GRACE`]. Jobs the user deliberately detached from the terminal (`nohup`,
+    /// ends its input if it goes on ([`END_OF_INPUT`]), and sends SIGKILL to the
+    /// process's group if it is still running after [`KILL_GRACE`]. Jobs the user deliberately detached from the terminal (`nohup`,
     /// `disown`) are left alone, as in any terminal. Idempotent.
     pub fn close(&self) {
         {
@@ -377,7 +394,8 @@ impl Session {
             state.closed = true;
         }
         self.shared.changed.notify_all();
-        self.input
+        let input = self
+            .input
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take();
@@ -404,8 +422,15 @@ impl Session {
         // If the thread cannot be spawned the process is still hung up; it just
         // will not be force-killed.
         let _ = spawn_thread("reaper", self.id, move || {
-            if !shared.wait_for_exit(KILL_GRACE) {
-                kill_group(pid);
+            let deadline = Instant::now() + KILL_GRACE;
+            while !shared.wait_for_exit(END_OF_INPUT) {
+                if Instant::now() >= deadline {
+                    kill_group(pid);
+                    return;
+                }
+                if let Some(input) = &input {
+                    let _ = input.send(vec![EOT]);
+                }
             }
         });
     }
@@ -509,7 +534,23 @@ fn send_loop(shared: &Shared, events: &dyn SessionEvents) {
     }
 }
 
-fn write_loop(mut writer: Box<dyn Write + Send>, input: mpsc::Receiver<Vec<u8>>) {
+/// What input is written to: the PTY's master side, as it is. portable-pty's own
+/// writer types Enter and Ctrl-D when dropped, which a program that outlives the
+/// hangup would take for the user's answer.
+fn writer(master: &dyn MasterPty) -> Result<filedescriptor::FileDescriptor, Error> {
+    struct Master(RawFd);
+    impl AsRawFd for Master {
+        fn as_raw_fd(&self) -> RawFd {
+            self.0
+        }
+    }
+    let fd = master
+        .as_raw_fd()
+        .ok_or_else(|| Error::Io("the terminal has no file descriptor".into()))?;
+    filedescriptor::FileDescriptor::dup(&Master(fd)).map_err(|e| Error::Io(e.to_string()))
+}
+
+fn write_loop(mut writer: impl Write, input: mpsc::Receiver<Vec<u8>>) {
     for bytes in input {
         // A failed write means the terminal is gone; the waiter reports the exit.
         if writer

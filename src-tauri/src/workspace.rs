@@ -99,7 +99,7 @@ impl Workspaces {
 
     /// Every space with an id.
     pub(crate) fn spaces(&self) -> Vec<Space> {
-        lock(&self.stores)
+        self.stores()
             .as_ref()
             .map(|s| s.spaces.list())
             .unwrap_or_default()
@@ -132,9 +132,30 @@ impl Workspaces {
         Ok(workspace.info(&id, self.is_trusted(root)))
     }
 
-    /// Keeps a problem for the frontend to show (`app_take_warnings`).
+    /// Keeps a problem for the frontend to show (`app_take_warnings`), once.
     pub fn warn(&self, message: String) {
-        lock(&self.warnings).push(message);
+        let mut warnings = lock(&self.warnings);
+        if !warnings.contains(&message) {
+            warnings.push(message);
+        }
+    }
+
+    /// The stores as their files are now: `x8ai` changes them too (ADR 0022), and
+    /// trust taken back there must not count, or come back, here.
+    fn stores(&self) -> MutexGuard<'_, Option<Stores>> {
+        let mut stores = lock(&self.stores);
+        if let Some(s) = stores.as_mut() {
+            let warnings = [
+                s.recent.reload(),
+                s.trust.reload(),
+                s.approvals.reload(),
+                s.spaces.reload(),
+            ];
+            for warning in warnings.into_iter().flatten() {
+                self.warn(warning);
+            }
+        }
+        stores
     }
 
     pub fn take_warnings(&self) -> Vec<String> {
@@ -161,19 +182,19 @@ impl Workspaces {
 
     /// Whether the user explicitly trusted exactly this folder (ADR 0010).
     pub(crate) fn is_trusted(&self, root: &Path) -> bool {
-        lock(&self.stores)
+        self.stores()
             .as_ref()
             .is_some_and(|s| s.trust.is_trusted(root))
     }
 
     /// Reads the trust store, for checks made elsewhere (MCP servers).
     pub(crate) fn with_trust<T>(&self, f: impl FnOnce(&TrustStore) -> T) -> Option<T> {
-        lock(&self.stores).as_ref().map(|s| f(&s.trust))
+        self.stores().as_ref().map(|s| f(&s.trust))
     }
 
     /// Whether the user approved exactly this agent launch in its workspace.
     pub(crate) fn is_approved(&self, plan: &LaunchPlan) -> bool {
-        lock(&self.stores)
+        self.stores()
             .as_ref()
             .is_some_and(|s| s.approvals.is_approved(&plan.approval()))
     }
@@ -181,7 +202,7 @@ impl Workspaces {
     /// Whether the agent of this launch is approved in its workspace for any
     /// model configuration, as the Agents view shows it.
     pub(crate) fn is_approved_for_any_provider(&self, plan: &LaunchPlan) -> bool {
-        lock(&self.stores)
+        self.stores()
             .as_ref()
             .is_some_and(|s| s.approvals.is_approved_for_any_provider(&plan.approval()))
     }
@@ -189,7 +210,7 @@ impl Workspaces {
     /// Allows the launch only if its workspace is trusted and it is approved there
     /// (`x8ai_agents::authorize`).
     pub(crate) fn authorize<'a>(&self, plan: &'a LaunchPlan) -> Result<Authorized<'a>, Denied> {
-        let stores = lock(&self.stores);
+        let stores = self.stores();
         let Some(stores) = stores.as_ref() else {
             return Err(Denied::Untrusted(plan.workspace.clone()));
         };
@@ -209,7 +230,7 @@ impl Workspaces {
         &self,
         f: impl FnOnce(&mut Stores) -> Result<T, x8ai_workspace::Error>,
     ) -> Result<T, CommandError> {
-        let mut stores = lock(&self.stores);
+        let mut stores = self.stores();
         let stores = stores.as_mut().ok_or_else(|| {
             CommandError::new(ErrorCode::Internal, "workspace settings are not loaded")
         })?;
@@ -348,7 +369,7 @@ pub async fn workspace_create(
 
 /// Closes the open folder: its agents stop, as when another folder opens, and
 /// new terminals start in the home folder. Shells already open stay.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn workspace_close(
     workspaces: State<'_, Workspaces>,
     agents: State<'_, Agents>,
@@ -432,7 +453,7 @@ pub async fn workspace_open_recent(
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn workspace_recent(
     workspaces: State<'_, Workspaces>,
 ) -> Result<Vec<RecentWorkspace>, CommandError> {
@@ -452,7 +473,7 @@ pub fn workspace_recent(
 }
 
 /// Removes a folder from the recent list. Its trust is not changed.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn workspace_forget_recent(
     root: String,
     workspaces: State<'_, Workspaces>,
@@ -480,9 +501,9 @@ pub async fn workspace_set_trust(
         let confirmed = window
             .dialog()
             .message(format!(
-                "{}\n\nTrust a folder only if you trust the code in it. Future versions will \
-                 let AI agents and tools run commands only in trusted folders. Untrusted \
-                 folders never run anything automatically. You can remove trust at any time.",
+                "{}\n\nAgents and MCP servers run only in folders you trust. Trust a folder only \
+                 if you trust the code in it: a repository can hold files that try to steer an \
+                 agent. You can remove trust at any time.",
                 root.display()
             ))
             .title(format!("Trust “{}”?", workspaces.info_of(&workspace)?.name))
@@ -497,19 +518,24 @@ pub async fn workspace_set_trust(
             return workspaces.info_of(&workspace);
         }
     }
-    workspaces.with_stores(|s| {
-        s.trust.set(&root, trusted)?;
-        // Without trust, approvals mean nothing; they are not kept for later.
-        if trusted {
-            Ok(())
-        } else {
-            s.approvals.revoke_all(&root)
-        }
-    })?;
+    workspaces.with_stores(|s| s.trust.set(&root, trusted))?;
     if !trusted {
-        mcp.revoke_all(&root)?;
-        // Nothing keeps running in a folder the user no longer trusts.
+        // Nothing keeps running in a folder the user no longer trusts, whatever
+        // becomes of its approvals.
         agents.stop_in(&terminals, &root);
+        // Without trust, approvals mean nothing; they are not kept for later.
+        let agent_approvals = workspaces.with_stores(|s| s.approvals.revoke_all(&root));
+        let mcp_approvals = mcp.revoke_all(&root);
+        for error in [agent_approvals.err(), mcp_approvals.err()]
+            .into_iter()
+            .flatten()
+        {
+            workspaces.warn(format!(
+                "{} is no longer trusted, but its approvals could not all be removed: {}",
+                root.display(),
+                error.message
+            ));
+        }
     }
     workspaces.info_of(&workspace)
 }

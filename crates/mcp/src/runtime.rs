@@ -155,6 +155,8 @@ struct SlotInner {
     /// The running server's process group.
     group: Option<i32>,
     connection: Option<UnixStream>,
+    /// The agent has gone from the running server, which is ending.
+    leaving: bool,
 }
 
 impl McpRuntime {
@@ -240,6 +242,7 @@ impl McpRuntime {
                     starts: 0,
                     group: None,
                     connection: None,
+                    leaving: false,
                 }),
             }));
         }
@@ -427,9 +430,35 @@ fn accept_loop(run: &Arc<Run>, slot: &Arc<Slot>, listener: &UnixListener) {
     }
 }
 
+/// The lock on `slot` once no server runs there: one the agent has gone from is
+/// given time to end, as the agent may connect again at once. `None` when one is
+/// still running for the agent (one connection at a time), or the run stops.
+fn free<'a>(run: &Run, slot: &'a Slot) -> Option<MutexGuard<'a, SlotInner>> {
+    let started = Instant::now();
+    loop {
+        let inner = lock(&slot.inner);
+        if run.stopping.load(Ordering::SeqCst) {
+            return None;
+        }
+        if inner.group.is_none() {
+            return Some(inner);
+        }
+        // Noticing that the agent has gone takes a moment too.
+        let wait = if inner.leaving {
+            run.limits.stop_grace * 2 + Duration::from_secs(1)
+        } else {
+            Duration::from_millis(500)
+        };
+        if started.elapsed() > wait {
+            return None;
+        }
+        drop(inner);
+        thread::sleep(POLL);
+    }
+}
+
 /// One connection from the agent: checked, then a new server process for it.
-fn serve(run: &Run, slot: &Slot, stream: UnixStream) {
-    let set = |state: McpServerState| lock(&slot.inner).state = state;
+fn serve(run: &Run, slot: &Arc<Slot>, stream: UnixStream) {
     if stream.set_nonblocking(false).is_err() {
         return;
     }
@@ -440,21 +469,20 @@ fn serve(run: &Run, slot: &Slot, stream: UnixStream) {
         // Not this session's agent: nothing starts, and the state stays as it was.
         return;
     }
-    {
-        let mut inner = lock(&slot.inner);
-        if inner.group.is_some() {
-            return;
-        }
-        inner.starts += 1;
-        if inner.starts > run.limits.max_starts {
-            inner.state = McpServerState::Failed {
-                message: format!(
-                    "the agent started it {} times in this run; it is not started again until the agent restarts",
-                    run.limits.max_starts
-                ),
-            };
-            return;
-        }
+    // Held until the server is recorded: no other connection starts a second,
+    // and a run that stops meanwhile finds it.
+    let Some(mut inner) = free(run, slot) else {
+        return;
+    };
+    inner.starts += 1;
+    if inner.starts > run.limits.max_starts {
+        inner.state = McpServerState::Failed {
+            message: format!(
+                "the agent started it {} times in this run; it is not started again until the agent restarts",
+                run.limits.max_starts
+            ),
+        };
+        return;
     }
     let launch = &slot.launch;
     let child = Command::new(&launch.program)
@@ -470,32 +498,32 @@ fn serve(run: &Run, slot: &Slot, stream: UnixStream) {
     let mut child = match child {
         Ok(child) => child,
         Err(error) => {
-            set(McpServerState::Failed {
+            inner.state = McpServerState::Failed {
                 message: format!("could not start {}: {error}", launch.program.display()),
-            });
+            };
             return;
         }
     };
     let pid = child.id();
     let group = i32::try_from(pid).unwrap_or(i32::MAX);
-    {
-        let mut inner = lock(&slot.inner);
-        inner.state = McpServerState::Running { pid };
-        inner.group = Some(group);
-        inner.connection = stream.try_clone().ok();
-    }
     let (Some(mut stdin), Some(mut stdout), Some(mut stderr)) =
         (child.stdin.take(), child.stdout.take(), child.stderr.take())
     else {
         let _ = killpg(Pid::from_raw(group), Signal::SIGKILL);
         return;
     };
+    inner.state = McpServerState::Running { pid };
+    inner.group = Some(group);
+    inner.connection = stream.try_clone().ok();
+    inner.leaving = false;
+    drop(inner);
     let first_request = Arc::new(Mutex::new(None::<Instant>));
     let answered = Arc::new(AtomicBool::new(false));
 
     // Agent → server.
     if let Ok(mut from_agent) = stream.try_clone() {
         let first_request = first_request.clone();
+        let slot = slot.clone();
         thread::spawn(move || {
             let mut buf = [0u8; 16 * 1024];
             loop {
@@ -514,6 +542,11 @@ fn serve(run: &Run, slot: &Slot, stream: UnixStream) {
                 }
             }
             // Closing stdin tells an MCP server to exit.
+            drop(stdin);
+            let mut inner = lock(&slot.inner);
+            if inner.group == Some(group) {
+                inner.leaving = true;
+            }
         });
     }
     // Server → agent.
@@ -557,6 +590,10 @@ fn serve(run: &Run, slot: &Slot, stream: UnixStream) {
     }
 
     let mut timed_out = false;
+    // When it was told to end (its stdin closed), and how far that has got: one
+    // that does not is sent SIGTERM, and then SIGKILL, as when the run stops.
+    let mut leaving_since = None;
+    let mut signalled = 0;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
@@ -569,13 +606,34 @@ fn serve(run: &Run, slot: &Slot, stream: UnixStream) {
             timed_out = true;
             let _ = killpg(Pid::from_raw(group), Signal::SIGKILL);
         }
+        if leaving_since.is_none() && lock(&slot.inner).leaving {
+            leaving_since = Some(Instant::now());
+        }
+        if let Some(since) = leaving_since {
+            let grace = run.limits.stop_grace;
+            let due = if since.elapsed() > grace * 2 {
+                2
+            } else {
+                u8::from(since.elapsed() > grace)
+            };
+            if due > signalled {
+                signalled = due;
+                let signal = if due == 1 {
+                    Signal::SIGTERM
+                } else {
+                    Signal::SIGKILL
+                };
+                let _ = killpg(Pid::from_raw(group), signal);
+            }
+        }
         thread::sleep(POLL);
     };
     // Whatever it started goes with it.
     let _ = killpg(Pid::from_raw(group), Signal::SIGKILL);
     let _ = stream.shutdown(Shutdown::Both);
 
-    let stopping = run.stopping.load(Ordering::SeqCst);
+    // Ended by x8ai: the run stops, or the agent has gone from it.
+    let stopping = run.stopping.load(Ordering::SeqCst) || signalled > 0;
     let last_line = || {
         let tail = String::from_utf8_lossy(&lock(&tail)).into_owned();
         let line = tail
@@ -624,6 +682,7 @@ fn serve(run: &Run, slot: &Slot, stream: UnixStream) {
     inner.state = state;
     inner.group = None;
     inner.connection = None;
+    inner.leaving = false;
 }
 
 #[cfg(target_os = "macos")]

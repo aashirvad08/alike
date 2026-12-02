@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State, WebviewWindow};
@@ -20,7 +20,7 @@ use x8ai_agents::environment::var;
 use x8ai_core::addon::{AddonAddResult, AddonList, AddonReach, AddonStatus, SpaceInfo};
 use x8ai_core::error::{CommandError, ErrorCode};
 use x8ai_core::terminal::{TerminalExit, TerminalInfo, TerminalSize};
-use x8ai_pty::{Environment, Program, SessionEvents};
+use x8ai_pty::{Environment, Program, Session, SessionEvents};
 use x8ai_workspace::{Space, is_space_id};
 
 use crate::agents::{Agents, home};
@@ -32,6 +32,18 @@ use crate::workspace::Workspaces;
 pub struct Addons {
     pending: Mutex<HashMap<u32, Pending>>,
     next: AtomicU32,
+    /// The terminals installs run in.
+    installing: Mutex<Vec<Weak<Session>>>,
+}
+
+impl Addons {
+    /// Whether an install is running, so quitting would end it. Its commands are
+    /// in its terminal's own process group, so it does not look busy.
+    pub fn any_installing(&self) -> bool {
+        let mut installing = lock(&self.installing);
+        installing.retain(|session| session.upgrade().is_some_and(|s| !s.has_exited()));
+        !installing.is_empty()
+    }
 }
 
 /// A confirmed install: what it runs, and the space it adds to when it ends well.
@@ -52,6 +64,7 @@ fn mac(app: &AppHandle, refresh: bool) -> Mac {
     Mac {
         home: home(),
         path: var(&environment.vars, "PATH").map(str::to_owned),
+        config_home: var(&environment.vars, "XDG_CONFIG_HOME").map(str::to_owned),
     }
 }
 
@@ -265,6 +278,7 @@ pub async fn addon_install(
             .sessions()
             .spawn(&program, size, events)
             .map_err(command_error)?;
+        lock(&app.state::<Addons>().installing).push(Arc::downgrade(&session));
         Ok(info(&session))
     })
     .await
@@ -327,14 +341,14 @@ pub async fn addon_remove(id: String, app: AppHandle) -> Result<AddonList, Comma
 }
 
 /// Every space with an id: the one with no folder first.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn space_list(workspaces: State<'_, Workspaces>) -> Vec<SpaceInfo> {
     workspaces.spaces().iter().map(space_info).collect()
 }
 
 /// Gives another space add-ons of the open one (`/share`): they are added to
 /// what it has. Only add-ons the open space has can be shared.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn space_share(
     to: String,
     addons: Vec<String>,
@@ -369,14 +383,13 @@ pub fn space_share(
     Ok(space_info(&workspaces.add_addons_to(&to, &ids)?))
 }
 
-/// The variables a new terminal of the open space starts with: its id, and its
+/// The variables a new terminal of the space of `root` starts with: its id, and its
 /// active add-ons, whose zsh files are written to the space's own folder in the
 /// app's data directory. A problem leaves the terminal as it would be without
 /// add-ons, and is reported (`app_take_warnings`).
-pub(crate) fn terminal_env(app: &AppHandle) -> Vec<(String, String)> {
+pub(crate) fn terminal_env(app: &AppHandle, root: Option<&Path>) -> Vec<(String, String)> {
     let workspaces = app.state::<Workspaces>();
-    let root = workspaces.root();
-    let space = match workspaces.space(root.as_deref()) {
+    let space = match workspaces.space(root) {
         Ok(space) => space,
         Err(error) => {
             workspaces.warn(format!("This terminal has no add-ons: {}", error.message));
@@ -398,7 +411,7 @@ pub(crate) fn terminal_env(app: &AppHandle) -> Vec<(String, String)> {
             title: &title,
             addons: &space.addons,
             off: &space.off,
-            trusted: trusted(&workspaces, root.as_deref()),
+            trusted: trusted(&workspaces, root),
         },
         &mac(app, false),
         zsh(),

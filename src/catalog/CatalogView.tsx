@@ -115,6 +115,8 @@ export const CatalogView = memo(function CatalogView({ catalog, skills, actions 
       ))}
       {editing !== null && (
         <SkillForm
+          // Another skill's form starts with that skill, not this one's text.
+          key={editing}
           initial={editingSkill ?? null}
           onSave={async (input) => {
             const saved = editingSkill ? await actions.updateSkill(editingSkill.id, input) : await actions.addSkill(input);

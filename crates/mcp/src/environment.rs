@@ -64,12 +64,12 @@ impl ServerEnvironment {
 
     /// `text` with every secret or inherited value replaced.
     pub fn redact(&self, text: &str) -> String {
-        self.sensitive
-            .iter()
-            .filter(|v| v.len() >= 4)
-            .fold(text.to_owned(), |text, value| {
-                text.replace(value.as_str(), "<redacted>")
-            })
+        // The longest first: one value may be part of another.
+        let mut values: Vec<&String> = self.sensitive.iter().filter(|v| v.len() >= 4).collect();
+        values.sort_by_key(|v| std::cmp::Reverse(v.len()));
+        values.into_iter().fold(text.to_owned(), |text, value| {
+            text.replace(value.as_str(), "<redacted>")
+        })
     }
 
     fn set(&mut self, name: &str, value: String, sensitive: bool) {

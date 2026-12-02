@@ -368,3 +368,44 @@ fn a_damaged_approval_file_approves_nothing() {
     assert!(!approvals.is_approved(&approval(&roots[0], Path::new("/bin/sh"), &[])));
     assert!(file.with_extension("json.corrupt").exists());
 }
+
+/// A file that cannot be read now is not damaged: it stays, and nothing is
+/// written over what it holds.
+#[test]
+fn a_file_that_cannot_be_read_is_left_as_it_is() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("trusted-workspaces.json");
+    let (mut trust, _) = TrustStore::load(file.clone());
+    trust.set(Path::new("/a/project"), true).unwrap();
+    let before = fs::read(&file).unwrap();
+
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
+    let (mut unread, warning) = TrustStore::load(file.clone());
+    assert!(warning.unwrap().contains("left as it is"));
+    assert!(!unread.is_trusted(Path::new("/a/project")));
+    assert!(unread.set(Path::new("/b"), true).is_err());
+    // What is held already stays while it cannot be read.
+    assert!(trust.reload().is_some());
+    assert!(trust.is_trusted(Path::new("/a/project")));
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+
+    assert_eq!(fs::read(&file).unwrap(), before);
+    assert!(!file.with_extension("json.corrupt").exists());
+    let (again, warning) = TrustStore::load(file);
+    assert!(warning.is_none() && again.is_trusted(Path::new("/a/project")));
+}
+
+#[test]
+fn a_store_reads_again_what_another_process_changed() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("trusted-workspaces.json");
+    let (mut app, _) = TrustStore::load(file.clone());
+    app.set(Path::new("/a"), true).unwrap();
+    let (mut other, _) = TrustStore::load(file);
+    other.set(Path::new("/a"), false).unwrap();
+    other.set(Path::new("/b"), true).unwrap();
+    assert_eq!(app.reload(), None);
+    assert!(!app.is_trusted(Path::new("/a")) && app.is_trusted(Path::new("/b")));
+}

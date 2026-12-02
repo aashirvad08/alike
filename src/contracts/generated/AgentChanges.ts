@@ -12,7 +12,12 @@ commits: number,
 /**
  * Some changes are not committed; removing the worktree would lose them.
  */
-uncommitted: boolean, files: Array<AgentChangedFile>, 
+uncommitted: boolean, 
+/**
+ * Submodules are checked out: removing the worktree loses commits made in
+ * them.
+ */
+submodules: boolean, files: Array<AgentChangedFile>, 
 /**
  * A unified diff of everything, committed or not, new files included.
  */

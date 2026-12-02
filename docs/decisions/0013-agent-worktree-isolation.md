@@ -65,8 +65,10 @@ branch with no commits beyond its base is deleted.
 - Creating a worktree checks out the whole tree; very large repositories take as
   long as a `git worktree add` does (timeout: 120 s).
 - Worktrees survive app restarts and are found again from the metadata. Deleting
-  `~/.x8ai` by hand leaves Git records that `git worktree prune` (which the app
-  runs when removing a missing worktree) cleans up.
+  `~/.x8ai` by hand leaves Git records that `git worktree prune` cleans up.
+  Removing a session whose folder is gone drops that one record: the app never
+  prunes, which would also drop the user's own worktrees on a disk that is not
+  mounted.
 - Isolation is by working directory, not a sandbox: a determined agent can still
   write elsewhere as the user.
 

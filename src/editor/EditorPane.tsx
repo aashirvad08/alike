@@ -26,7 +26,13 @@ export function EditorPane({ editor }: { editor: EditorStore }) {
       },
     });
     view.current = created;
+    const detach = editor.attachView((path, spec) => {
+      if (shown.current !== path || created.state !== editor.stateOf(path)) return false;
+      created.dispatch(spec);
+      return true;
+    });
     return () => {
+      detach();
       created.destroy();
       view.current = null;
     };

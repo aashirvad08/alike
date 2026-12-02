@@ -161,7 +161,10 @@ pub fn serve() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    // A socket left by one that crashed: the lock says it is gone.
+    // A socket left by one that crashed: the lock says it is gone. So is the
+    // process its id named, which may be another program's now: `x8ai --stop`
+    // must not find it.
+    let _ = fs::remove_file(&paths.pid);
     let _ = fs::remove_file(&paths.socket);
     let listener = match UnixListener::bind(&paths.socket) {
         Ok(listener) => listener,
@@ -188,10 +191,21 @@ pub fn serve() -> ExitCode {
     let spaces = Spaces::new(spaces::data_dir(&home), home.clone());
     let mut app = App::new(spaces, home, tx, (80, 24));
     let result = run(&mut app, &rx);
+    // A terminal opened from now on waits for the lock and starts another, as
+    // this one answers no more.
+    let _ = fs::remove_file(&paths.socket);
     // Everything ends before the terminal is told, so that when `x8ai` returns
     // to the shell, its programs have.
     app.shut_down();
-    let _ = fs::remove_file(&paths.socket);
+    // One that came just before.
+    for msg in rx.try_iter() {
+        if let Msg::Client(ClientEvent::Hello(_, _, stream)) = msg {
+            turn_away(
+                stream,
+                "x8ai was just ending here: run it again.".to_owned(),
+            );
+        }
+    }
     let _ = fs::remove_file(&paths.pid);
     match result {
         Ok((attached, ended)) => {
@@ -354,13 +368,18 @@ impl Attached {
 }
 
 /// A terminal of another protocol is told why it cannot attach.
-fn refuse(mut stream: UnixStream, hello: &Hello) {
+fn refuse(stream: UnixStream, hello: &Hello) {
     let message = format!(
         "x8ai {} runs your spaces in the background, and cannot talk to x8ai {}. \
          `x8ai --stop` stops it, with its shells and agents; then run x8ai again.",
         env!("CARGO_PKG_VERSION"),
         hello.version
     );
+    turn_away(stream, message);
+}
+
+/// Tells a terminal it cannot attach, and why.
+fn turn_away(mut stream: UnixStream, message: String) {
     let _ = stream.set_write_timeout(Some(WRITE_TIMEOUT));
     let _ = wire::send_to_client(
         &mut stream,
@@ -407,6 +426,8 @@ fn run(app: &mut App, rx: &Receiver<Msg>) -> io::Result<(Option<Attached>, Optio
                 canvas.resize(Rect::new(0, 0, cols, rows))?;
                 state.drawn = Some((cols, rows));
             } else if state.stalled {
+                // What was missed may have had the cursor's shape in it.
+                app.forget_cursor();
                 canvas.clear()?;
             }
             canvas.draw(|frame| ui::draw(frame, app))?;

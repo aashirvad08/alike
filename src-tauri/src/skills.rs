@@ -39,8 +39,12 @@ impl Skills {
     /// Built-in skills, then the user's.
     pub(crate) fn skills(&self) -> Vec<Skill> {
         lock(&self.registry)
-            .as_ref()
-            .map_or_else(x8ai_skills::builtin, SkillRegistry::skills)
+            .as_mut()
+            .map_or_else(x8ai_skills::builtin, |registry| {
+                // As the file is now: `x8ai` changes it too.
+                registry.reload();
+                registry.skills()
+            })
     }
 
     /// Each skill and which agents can take it, as their adapters say.
@@ -100,12 +104,13 @@ impl Skills {
         let registry = registry.as_mut().ok_or_else(|| {
             CommandError::new(ErrorCode::Internal, "the skill registry is unavailable")
         })?;
+        registry.reload();
         f(registry).map_err(skill_error)
     }
 }
 
 /// Every skill, built-in and the user's, with which agents can take it.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn skill_list(app: AppHandle) -> SkillList {
     SkillList {
         skills: app
@@ -115,7 +120,7 @@ pub fn skill_list(app: AppHandle) -> SkillList {
 }
 
 /// Adds a user skill. A workspace skill belongs to the open folder.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn skill_add(skill: SkillInput, app: AppHandle) -> Result<Skill, CommandError> {
     let root = app.state::<Workspaces>().root();
     app.state::<Skills>()
@@ -124,7 +129,7 @@ pub fn skill_add(skill: SkillInput, app: AppHandle) -> Result<Skill, CommandErro
 
 /// Changes a user skill. Sessions that recorded the old version do not run with
 /// the new one: they say so, and a new session takes it.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn skill_update(id: String, skill: SkillInput, app: AppHandle) -> Result<Skill, CommandError> {
     let root = app.state::<Workspaces>().root();
     app.state::<Skills>()
@@ -132,7 +137,7 @@ pub fn skill_update(id: String, skill: SkillInput, app: AppHandle) -> Result<Ski
 }
 
 /// Removes a user skill. Sessions that have it do not run until started anew.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn skill_remove(id: String, app: AppHandle) -> Result<(), CommandError> {
     app.state::<Skills>()
         .with_registry(|r| r.remove(&id).map(|_| ()))

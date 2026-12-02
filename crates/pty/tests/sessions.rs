@@ -242,8 +242,12 @@ fn short_lived_output_survives_a_starved_reader() {
                 std::thread::spawn(move || {
                     let recorder = Arc::new(Recorder::default());
                     let program = exec("/bin/echo", &[&format!("marker-{round}-{i}")]);
-                    let _session = sessions.spawn(&program, SIZE, recorder.clone()).unwrap();
+                    let session = sessions.spawn(&program, SIZE, recorder.clone()).unwrap();
                     recorder.wait_for_exit();
+                    // Each round's terminals go before the next: the registry
+                    // keeps them open until closed, and 4 rounds of 32 would
+                    // pass macOS's limit of 127 where that is the default.
+                    sessions.close(session.id()).unwrap();
                     (format!("marker-{round}-{i}"), recorder.output())
                 })
             })
@@ -254,6 +258,7 @@ fn short_lived_output_survives_a_starved_reader() {
                 lost.push(marker);
             }
         }
+        assert!(sessions.is_empty(), "round {round} left terminals open");
     }
     stop.store(true, std::sync::atomic::Ordering::Relaxed);
     for thread in busy {
@@ -613,5 +618,55 @@ fn an_exact_environment_replaces_the_apps() {
         recorder.output().contains("[yes|no home|xterm-256color]"),
         "{:?}",
         recorder.output()
+    );
+}
+
+#[test]
+fn a_program_never_starts_in_another_folder_when_its_own_is_gone() {
+    let temp = tempfile::tempdir().unwrap();
+    let gone = temp.path().join("gone");
+    let sessions = Sessions::default();
+    let recorder = Arc::new(Recorder::default());
+    let program = Program::Exec {
+        program: "/bin/sh".into(),
+        args: vec!["-c".into(), "pwd".into()],
+        cwd: Some(gone.clone()),
+        env: Environment::Inherit,
+    };
+    let error = sessions
+        .spawn(&program, SIZE, recorder)
+        .err()
+        .expect("refused");
+    assert!(
+        error.to_string().contains(&gone.display().to_string()),
+        "{error}"
+    );
+}
+
+#[test]
+fn closing_types_nothing_into_a_program_that_outlives_the_hangup() {
+    let temp = tempfile::tempdir().unwrap();
+    let answer = temp.path().join("answer");
+    // A prompt that survives the hangup: an empty line would be its default.
+    let script = format!(
+        "trap '' HUP; printf ready; if read -r reply; then echo \"answered:$reply\" > '{}'; fi",
+        answer.display()
+    );
+    let sessions = Sessions::default();
+    let recorder = Arc::new(Recorder::default());
+    let program = Program::Exec {
+        program: "/bin/sh".into(),
+        args: vec!["-c".into(), script.into()],
+        cwd: None,
+        env: Environment::Inherit,
+    };
+    let session = sessions.spawn(&program, SIZE, recorder.clone()).unwrap();
+    recorder.wait_for_output("ready");
+    sessions.close(session.id()).unwrap();
+    assert!(session.wait_for_exit(Duration::from_secs(10)));
+    assert!(
+        !answer.exists(),
+        "{}",
+        std::fs::read_to_string(&answer).unwrap_or_default()
     );
 }

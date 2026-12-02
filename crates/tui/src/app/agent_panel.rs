@@ -200,7 +200,12 @@ impl App {
         let Some(definition) = self.agents.definition(agent).cloned() else {
             return;
         };
-        let draft = self.drafts.get(agent).cloned().unwrap_or_default();
+        let draft = self.draft(agent).cloned().unwrap_or_default();
+        // Said before anything is asked: allowing it would change nothing.
+        if let Isolated::Refused(reason) = self.agents.isolation_of(&root) {
+            self.complain(format!("{} cannot start here: {reason}.", definition.name));
+            return;
+        }
         let then = Then::Launch(agent.to_owned());
         if !self.spaces.is_trusted(&root) {
             self.ask_trust(root, Some(then));
@@ -466,7 +471,7 @@ impl App {
         let Some(definition) = self.agents.definition(agent).cloned() else {
             return;
         };
-        let current = self.drafts.get(agent).and_then(|d| d.model.clone());
+        let current = self.draft(agent).and_then(|d| d.model.clone());
         let mut options = vec![PickOption {
             value: String::new(),
             label: "Its own configuration".to_owned(),
@@ -522,11 +527,7 @@ impl App {
             ));
             return;
         }
-        let chosen = self
-            .drafts
-            .get(agent)
-            .map(|d| d.mcp.clone())
-            .unwrap_or_default();
+        let chosen = self.draft(agent).map(|d| d.mcp.clone()).unwrap_or_default();
         let options: Vec<PickOption> = self
             .services
             .mcp_servers()
@@ -544,6 +545,11 @@ impl App {
             })
             .collect();
         if options.is_empty() {
+            // One chosen before may be off now, or attached by itself.
+            if let Some(draft) = self.draft_mut(agent) {
+                draft.mcp.clear();
+            }
+            self.refresh_panel();
             self.say("No MCP server is chosen at launch. Ctrl-g u adds one (attached to: chosen at launch); the others attach by themselves.");
             return;
         }
@@ -571,8 +577,7 @@ impl App {
             return;
         }
         let chosen = self
-            .drafts
-            .get(agent)
+            .draft(agent)
             .map(|d| d.skills.clone())
             .unwrap_or_default();
         let options: Vec<PickOption> = self
@@ -588,6 +593,10 @@ impl App {
             })
             .collect();
         if options.is_empty() {
+            if let Some(draft) = self.draft_mut(agent) {
+                draft.skills.clear();
+            }
+            self.refresh_panel();
             self.say("No skill is chosen at launch. Ctrl-g k, then n, writes one.");
             return;
         }
@@ -605,7 +614,7 @@ impl App {
 
     /// What an agent's next launch gets, in a few words, for its row.
     pub fn draft_summary(&self, agent: &str) -> Option<String> {
-        let draft = self.drafts.get(agent)?;
+        let draft = self.draft(agent)?;
         let mut parts = Vec::new();
         if let Some(model) = &draft.model {
             parts.push(model.model.clone());
@@ -690,6 +699,7 @@ impl App {
                 Isolated::Worktrees { .. } => {
                     "Each session works in a Git worktree of its own, on its own branch: your working tree and branch are not touched.".to_owned()
                 }
+                Isolated::Refused(reason) => format!("It cannot start here: {reason}."),
                 Isolated::Shared(reason) => {
                     format!("Not isolated ({reason}): it works directly in your files, one agent at a time.")
                 }
@@ -742,7 +752,11 @@ impl App {
 
     /// y to "Stop trusting …?": approvals go and agents stop.
     pub(super) fn untrust(&mut self, root: &Path) {
-        if let Err(error) = self.spaces.set_trust(root, false) {
+        // Its trust may be gone though not all of its approvals are: its agents
+        // stop all the same.
+        let result = self.spaces.set_trust(root, false);
+        if self.spaces.is_trusted(root) {
+            let error = result.err().unwrap_or_default();
             self.complain(format!("Could not stop trusting it: {error}"));
             return;
         }
@@ -756,6 +770,12 @@ impl App {
             .collect();
         self.mark_stopping(|kind| matches!(kind, Kind::Agent(id, _) if here.contains(id)));
         self.refresh_trust(root);
+        if let Err(error) = result {
+            self.complain(format!(
+                "Its agents stopped, but not all of its trust and approvals could be removed: {error}"
+            ));
+            return;
+        }
         self.say(match stopped {
             0 => {
                 "No longer trusted: agents cannot run here, and its approvals are gone.".to_owned()
@@ -942,28 +962,64 @@ impl App {
                 false,
             ),
             Some(worktree) => {
-                let changes = self.agents.changes(session).ok();
-                let uncommitted = changes.as_ref().is_some_and(|c| c.uncommitted);
-                let commits = changes.as_ref().map_or(0, |c| c.commits);
-                let mut lines = vec![format!(
-                    "Its workspace {} is deleted.",
-                    tilde(&worktree.path, self.spaces.home())
-                )];
-                if uncommitted {
-                    lines.push("Its changes that are not committed are discarded.".to_owned());
-                }
-                lines.push(if commits > 0 {
-                    format!(
-                        "Its branch {} keeps its {commits} commit(s): nothing committed is deleted.",
-                        worktree.branch
-                    )
-                } else {
-                    format!(
-                        "Its branch {} has no commits, and goes too.",
-                        worktree.branch
-                    )
+                let path = tilde(&worktree.path, self.spaces.home());
+                let mut lines = Vec::new();
+                // On a branch the agent made itself, or on none, if its HEAD is
+                // not on the session's own.
+                let mut elsewhere = None;
+                let mut read = true;
+                let discard = match self.agents.changes(session) {
+                    Ok(changes) => {
+                        lines.push(format!("Its workspace {path} is deleted."));
+                        if changes.uncommitted {
+                            lines.push(
+                                "Its changes that are not committed are discarded.".to_owned(),
+                            );
+                        }
+                        if changes.submodules {
+                            lines.push(
+                                "It has Git submodules: commits made inside them are deleted too."
+                                    .to_owned(),
+                            );
+                        }
+                        if changes.branch.as_ref() != Some(&worktree.branch) && changes.commits > 0
+                        {
+                            elsewhere = Some((changes.branch, changes.commits));
+                        }
+                        changes.uncommitted || changes.submodules
+                    }
+                    Err(_) if !worktree.path.exists() => {
+                        lines.push(format!("Its workspace {path} is gone already."));
+                        false
+                    }
+                    Err(error) => {
+                        read = false;
+                        lines.push(format!("Its workspace {path} is deleted."));
+                        lines.push(format!(
+                            "What it changed could not be read ({error}): changes that are not committed are discarded."
+                        ));
+                        true
+                    }
+                };
+                let branch = &worktree.branch;
+                lines.push(match (self.agents.commits(session), elsewhere) {
+                    (Ok(0), Some((Some(other), n))) => format!(
+                        "The branch {other} keeps its {n} commit(s): nothing committed is deleted."
+                    ),
+                    (Ok(_), Some((None, n))) => format!(
+                        "Its {n} commit(s) are on no branch, and are given one: nothing committed is deleted."
+                    ),
+                    (Ok(0), None) if read => {
+                        format!("Its branch {branch} has no commits, and goes too.")
+                    }
+                    (Ok(n @ 1..), _) => format!(
+                        "Its branch {branch} keeps its {n} commit(s): nothing committed is deleted."
+                    ),
+                    _ => {
+                        "A branch with commits is kept: nothing committed is deleted.".to_owned()
+                    }
                 });
-                (lines, uncommitted)
+                (lines, discard)
             }
         };
         self.question = Some(Question {
@@ -1158,4 +1214,43 @@ fn write_private(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
         .mode(0o600)
         .open(file)?;
     out.write_all(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use x8ai_core::id::IntegrationId;
+
+    use super::*;
+    use crate::spaces::Spaces;
+
+    fn app() -> (tempfile::TempDir, App) {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        std::fs::create_dir(&home).unwrap();
+        let spaces = Spaces::new(temp.path().join("data"), home.clone());
+        let (tx, _rx) = std::sync::mpsc::channel();
+        (temp, App::new(spaces, home, tx, (100, 30)))
+    }
+
+    /// Launching with a server that is gone is refused, so there must be a way
+    /// to choose again when no other is left to choose.
+    #[test]
+    fn a_choice_that_is_gone_can_be_taken_back() {
+        let (_temp, mut app) = app();
+        app.current.root = Some("/a".into());
+        let gone = IntegrationId::new("gone").unwrap();
+        let draft = app.draft_mut("claude-code").unwrap();
+        draft.mcp = vec![gone.clone()];
+        draft.skills = vec![gone];
+        app.pick_mcp("claude-code");
+        assert!(app.dialog.is_none());
+        assert!(app.draft("claude-code").unwrap().mcp.is_empty());
+        // Skills: the built-in ones can still be chosen, and the one that is
+        // gone is not among them.
+        app.pick_skills("claude-code");
+        match app.dialog.take() {
+            Some(Dialog::Picker(picker)) => assert!(picker.values().is_empty()),
+            _ => assert!(app.draft("claude-code").unwrap().skills.is_empty()),
+        }
+    }
 }

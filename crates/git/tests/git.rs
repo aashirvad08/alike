@@ -238,3 +238,91 @@ fn refuses_revisions_and_branches_it_did_not_make() {
     assert!(git.changes(&root, "--output=/tmp/pwned").is_err());
     assert!(!path.exists());
 }
+
+#[test]
+fn a_worktree_still_locked_by_its_making_is_discarded() {
+    let (temp, root) = repo();
+    let git = git();
+    let repo = git.repository(&root).unwrap().unwrap();
+    let base = repo.head.clone().unwrap();
+    let path = worktree_path(&temp, "claude-code-1");
+    git.add_worktree(&repo, &path, "agent/claude-code/1", &base)
+        .unwrap();
+    // As `git worktree add` leaves it when it is killed half way.
+    sh_git(
+        &root,
+        &[
+            "worktree",
+            "lock",
+            "--reason",
+            "initializing",
+            &path.display().to_string(),
+        ],
+    );
+    assert!(git.remove_worktree(&repo, &path, true).is_err());
+    git.discard_worktree(&repo, &path).unwrap();
+    git.delete_branch(&repo, "agent/claude-code/1").unwrap();
+    assert_eq!(git.worktrees(&repo).unwrap().len(), 1);
+}
+
+#[test]
+fn changes_are_read_whatever_the_untracked_files_and_the_users_settings() {
+    let (temp, root) = repo();
+    let git = git();
+    let repo = git.repository(&root).unwrap().unwrap();
+    let base = repo.head.clone().unwrap();
+    let path = worktree_path(&temp, "claude-code-1");
+    git.add_worktree(&repo, &path, "agent/claude-code/1", &base)
+        .unwrap();
+    // Settings that change a diff, and one that would run a command for it.
+    let ran = temp.path().join("ran");
+    sh_git(&root, &["config", "diff.noprefix", "true"]);
+    sh_git(
+        &root,
+        &[
+            "config",
+            "diff.secret.textconv",
+            &format!("touch '{}' && cat", ran.display()),
+        ],
+    );
+    fs::write(path.join(".gitattributes"), "*.txt diff=secret\n").unwrap();
+    fs::write(path.join("notes.txt"), "a note\n").unwrap();
+    fs::write(path.join("README.md"), "# changed\n").unwrap();
+    // One that cannot be read, and one a diff has nothing for.
+    fs::write(path.join("locked.bin"), "x").unwrap();
+    fs::set_permissions(path.join("locked.bin"), fs::Permissions::from_mode(0o0)).unwrap();
+    std::os::unix::fs::symlink(path.join("src"), path.join("link")).unwrap();
+
+    let changes = git.changes(&path, &base).unwrap();
+    assert!(changes.uncommitted && !changes.submodules);
+    assert!(changes.diff.contains("+++ b/README.md"), "{}", changes.diff);
+    assert!(changes.diff.contains("+++ b/notes.txt"), "{}", changes.diff);
+    assert!(changes.files.iter().any(|f| f.path == "locked.bin"));
+    assert!(changes.truncated, "the diff does not have every file");
+    assert!(
+        !ran.exists(),
+        "a command from the repository's settings ran"
+    );
+}
+
+#[test]
+fn gits_messages_are_read_in_any_language() {
+    let temp = tempfile::tempdir().unwrap();
+    let env: Vec<(String, String)> = std::env::vars()
+        .filter(|(name, _)| name != "LC_ALL")
+        .chain([
+            ("LC_ALL".to_owned(), "de_DE.UTF-8".to_owned()),
+            ("LANGUAGE".to_owned(), "de".to_owned()),
+        ])
+        .collect();
+    // A git that says what it was given.
+    let script = temp.path().join("git");
+    fs::write(
+        &script,
+        "#!/bin/sh\n[ \"$LC_MESSAGES\" = C ] && [ -z \"$LC_ALL$LANGUAGE\" ] && [ \"$LC_CTYPE\" = de_DE.UTF-8 ] \\\n  && echo 'fatal: not a git repository' >&2 || echo 'fatal: kein Git-Repository' >&2\nexit 128\n",
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    let git = Git::new(script, &env);
+    assert_eq!(git.repository(temp.path()).unwrap(), None);
+}

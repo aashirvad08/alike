@@ -31,6 +31,10 @@ only when the agent of a session using that provider starts, and places it only
 in that agent's environment (ADR 0015). *Amended:* the key is then kept in the
 app's memory until the app quits or it is replaced or removed, so macOS asks for
 the Keychain password at most once per app run instead of at every launch.
+Before a kept key is used, the Keychain is asked for the item's modification
+date, which reads no secret: a key another process replaced or removed is read
+again or dropped. The date is to the second, so a key replaced within a second of
+its last change is not noticed until the next run.
 
 **A type that cannot leak by accident.** `SecretValue` (`crates/secrets`) holds a
 key in memory: no `Display`, no `Serialize`, a redacted `Debug`. Construction checks

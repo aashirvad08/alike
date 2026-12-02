@@ -273,8 +273,14 @@ fn welcome(frame: &mut Frame<'_>, app: &App) {
     }
     let prompt_y = y + u16::from(roomy);
     let caret = Span::styled("  ›  ", Style::new().fg(theme.highlight()));
+    // Typed text starts 6 columns in.
+    let (shown, shown_caret) = scrolled(
+        app.line.text(),
+        app.line.caret_column(),
+        usize::from(width.saturating_sub(6)),
+    );
     let prompt = if typed {
-        Line::from(vec![caret, Span::raw(app.line.text().to_owned())])
+        Line::from(vec![caret, Span::raw(shown.to_owned())])
     } else if let Some((name, _)) = app.here_shown() {
         Line::from(vec![
             caret,
@@ -391,7 +397,7 @@ fn welcome(frame: &mut Frame<'_>, app: &App) {
     }
 
     if app.question.is_none() && app.dialog.is_none() {
-        let caret = u16::try_from(app.line.caret_column() + 6).unwrap_or(u16::MAX);
+        let caret = u16::try_from(shown_caret + 6).unwrap_or(u16::MAX);
         if caret < width && fits(prompt_y, 1) {
             frame.set_cursor_position(Position::new(x + caret, prompt_y));
         }
@@ -840,6 +846,7 @@ fn agents_panel(frame: &mut Frame<'_>, app: &App, view: &SpaceView, area: Rect) 
                         branch.as_deref().unwrap_or("HEAD")
                     ),
                     Some(Isolated::Shared(reason)) => format!(" {reason}: in your files"),
+                    Some(Isolated::Refused(reason)) => format!(" {reason}"),
                     None => " …".to_owned(),
                 };
                 Line::styled(clip(&text, width), muted(theme))
@@ -1126,18 +1133,81 @@ fn help(frame: &mut Frame<'_>, app: &App) {
 
 /// A question, as the app's dialogs ask: the title, what it means, and the
 /// buttons on the right, the one that agrees in indigo.
+///
+/// One too long for the window scrolls (↑↓) above its buttons, so what is
+/// agreed to can always be read.
 fn ask(frame: &mut Frame<'_>, app: &App, question: &Question) {
     let theme = app.theme;
+    let mut lines = question_lines(theme, question);
+    let answer = buttons(theme, &[("y", question.yes, true), ("n", "cancel", false)]);
+    let area = frame.area();
+    let hidden = question_hidden(theme, question, (area.width, area.height));
+    if hidden == 0 {
+        let (_, inner) = dialog_rect(area, area.height, QUESTION_WIDTH);
+        if total_rows(&lines, inner.width).saturating_add(2) <= inner.height {
+            lines.push(Line::raw(""));
+        }
+        lines.push(answer);
+        dialog(frame, theme, lines, QUESTION_WIDTH);
+        return;
+    }
+    let (rect, inner) = dialog_rect(area, area.height, QUESTION_WIDTH);
+    let text = Rect {
+        height: inner.height.saturating_sub(1),
+        ..inner
+    };
+    let last = Rect {
+        y: text.bottom(),
+        height: inner.height.min(1),
+        ..inner
+    };
+    dialog_frame(frame, theme, rect);
+    let scroll = app.question_scroll.min(hidden);
+    frame.render_widget(
+        Paragraph::new(lines)
+            .wrap(Wrap { trim: true })
+            .scroll((scroll, 0)),
+        text,
+    );
+    frame.render_widget(Paragraph::new(answer), last);
+    let more = match (scroll > 0, scroll < hidden) {
+        (true, true) => "↑↓ more",
+        (false, _) => "↓ more",
+        (true, false) => "↑ back",
+    };
+    frame.render_widget(
+        Paragraph::new(Line::styled(
+            more,
+            Style::new()
+                .fg(theme.highlight())
+                .add_modifier(Modifier::BOLD),
+        )),
+        Rect {
+            width: last.width.min(7),
+            ..last
+        },
+    );
+}
+
+/// The widest a question is.
+const QUESTION_WIDTH: u16 = 72;
+
+/// A question's title and what it means.
+fn question_lines(theme: Theme, question: &Question) -> Vec<Line<'static>> {
     let mut lines = vec![Line::styled(question.title.clone(), bold()), Line::raw("")];
     for line in &question.lines {
         lines.push(Line::styled(line.clone(), muted(theme)));
     }
-    lines.push(Line::raw(""));
-    lines.push(buttons(
-        theme,
-        &[("y", question.yes, true), ("n", "cancel", false)],
-    ));
-    dialog(frame, theme, lines, 72);
+    lines
+}
+
+/// How many rows of a question a window of this size cannot show at once, above
+/// its buttons: 0 when it fits.
+pub fn question_hidden(theme: Theme, question: &Question, (cols, rows): (u16, u16)) -> u16 {
+    let area = Rect::new(0, 0, cols, rows);
+    let (_, inner) = dialog_rect(area, rows, QUESTION_WIDTH);
+    let needed = total_rows(&question_lines(theme, question), inner.width);
+    needed.saturating_sub(inner.height.saturating_sub(1))
 }
 
 /// Buttons in a row, on the right: `(key, what, agrees)`.
@@ -1328,6 +1398,10 @@ fn form_box(frame: &mut Frame<'_>, app: &App, form: &Form) {
         lines.push(Line::raw(""));
     }
     let input = Style::new().bg(theme.bg()).fg(theme.text());
+    // What an input shows of its text: the box is as wide whatever it holds,
+    // less the bar in front.
+    let (_, inner) = dialog_rect(frame.area(), frame.area().height, FORM_WIDTH);
+    let room = usize::from(inner.width).saturating_sub(2);
     let mut caret = None;
     let mut inputs = Vec::new();
     for (index, field) in form.fields.iter().enumerate() {
@@ -1365,26 +1439,15 @@ fn form_box(frame: &mut Frame<'_>, app: &App, form: &Form) {
                 }
                 Line::from(spans)
             }
-            FieldKind::Secret => Line::from(vec![
-                bar,
-                Span::styled("•".repeat(field.line.text().chars().count()), input),
-            ]),
-            FieldKind::Text => {
-                Line::from(vec![bar, Span::styled(field.line.text().to_owned(), input)])
+            FieldKind::Secret | FieldKind::Text => {
+                let (text, column) = typed_field(field);
+                let (text, column) = scrolled(&text, column, room);
+                if focused {
+                    caret = Some((lines.len(), column + 2));
+                }
+                Line::from(vec![bar, Span::styled(text.to_owned(), input)])
             }
         };
-        if focused && !matches!(field.kind, FieldKind::Choice(..)) {
-            let column = match field.kind {
-                FieldKind::Secret => field
-                    .line
-                    .text()
-                    .chars()
-                    .count()
-                    .min(field.line.caret_column()),
-                _ => field.line.caret_column(),
-            };
-            caret = Some((lines.len(), column + 2));
-        }
         if !matches!(field.kind, FieldKind::Choice(..)) {
             inputs.push(lines.len());
         }
@@ -1417,13 +1480,11 @@ fn form_box(frame: &mut Frame<'_>, app: &App, form: &Form) {
     footer.push(Span::raw("  "));
     footer.extend(primary(theme, "enter", "save"));
     lines.push(Line::from(footer).alignment(Alignment::Right));
-    let inner = dialog(frame, theme, lines.clone(), 72);
-    let width = usize::from(inner.width).max(1);
-    let top_of =
-        |line: usize| -> u16 { lines[..line].iter().map(|l| wrapped_rows(l, width)).sum() };
+    let inner = dialog(frame, theme, lines.clone(), FORM_WIDTH);
+    let top_of = |line: usize| -> u16 { total_rows(&lines[..line], inner.width) };
     // Each input fills its row, as a text field does.
     for line in inputs {
-        let y = inner.y + top_of(line);
+        let y = inner.y.saturating_add(top_of(line));
         if y < inner.bottom() {
             let row = Rect::new(inner.x, y, inner.width, 1);
             frame.render_widget(Paragraph::new(lines[line].clone()).style(input), row);
@@ -1431,18 +1492,66 @@ fn form_box(frame: &mut Frame<'_>, app: &App, form: &Form) {
     }
     if let Some((line, column)) = caret {
         let x = inner.x + u16::try_from(column).unwrap_or(0);
-        let y = inner.y + top_of(line);
+        let y = inner.y.saturating_add(top_of(line));
         if x < inner.right() && y < inner.bottom() {
             frame.set_cursor_position(Position::new(x, y));
         }
     }
 }
 
+/// How wide a form's box is at most.
+const FORM_WIDTH: u16 = 72;
+
+/// A text field as shown, a secret as dots, and how far into it the caret is.
+fn typed_field(field: &crate::dialog::Field) -> (String, usize) {
+    match field.kind {
+        FieldKind::Secret => {
+            let count = field.line.text().chars().count();
+            ("•".repeat(count), count.min(field.line.caret_column()))
+        }
+        _ => (field.line.text().to_owned(), field.line.caret_column()),
+    }
+}
+
+/// What of `text` shows in `width` columns with the caret `caret` columns into
+/// it, and where the caret is then: scrolled just enough that the caret, and a
+/// cell for it after the text, stay in view.
+fn scrolled(text: &str, caret: usize, width: usize) -> (&str, usize) {
+    let width = width.max(1);
+    if caret < width {
+        return (text, caret);
+    }
+    let hide = caret + 1 - width;
+    for (at, _) in text.char_indices() {
+        let hidden = text[..at].width();
+        if hidden >= hide {
+            return (&text[at..], caret - hidden);
+        }
+    }
+    ("", caret.saturating_sub(text.width()))
+}
+
 /// A picker: one of a list, or several ticked.
 fn picker_box(frame: &mut Frame<'_>, app: &App, picker: &Picker) {
     let theme = app.theme;
-    let mut lines = vec![Line::styled(picker.title.clone(), bold()), Line::raw("")];
-    for (index, option) in picker.options.iter().enumerate() {
+    let area = frame.area();
+    let (_, inner) = dialog_rect(area, area.height, 72);
+    let count = picker.options.len();
+    // As many as fit between the title and the keys, the selected one among
+    // them; a row each.
+    let title = Line::styled(picker.title.clone(), bold());
+    let around = total_rows(std::slice::from_ref(&title), inner.width) + 3;
+    let room = usize::from(inner.height.saturating_sub(around)).max(1);
+    let first = picker
+        .selected
+        .saturating_sub(room / 2)
+        .min(count.saturating_sub(room));
+    let mut lines = vec![title, Line::raw("")];
+    if count > room {
+        lines[1] = Line::styled(format!("{} of {count}", picker.selected + 1), faint(theme));
+    }
+    let width = usize::from(inner.width);
+    for (index, option) in picker.options.iter().enumerate().skip(first).take(room) {
         let mark = match (picker.multi, option.chosen) {
             (true, true) => "● ",
             (true, false) => "○ ",
@@ -1457,9 +1566,12 @@ fn picker_box(frame: &mut Frame<'_>, app: &App, picker: &Picker) {
         } else {
             Style::new()
         };
-        let mut spans = vec![Span::styled(format!(" {mark}{} ", option.label), style)];
-        if !option.detail.is_empty() {
-            spans.push(Span::styled(format!(" {}", option.detail), muted(theme)));
+        let label = clip(&format!(" {mark}{} ", option.label), width);
+        let left = width.saturating_sub(label.width());
+        let mut spans = vec![Span::styled(label, style)];
+        if !option.detail.is_empty() && left > 2 {
+            let detail = clip(&format!(" {}", option.detail), left);
+            spans.push(Span::styled(detail, muted(theme)));
         }
         lines.push(Line::from(spans));
     }
@@ -1492,9 +1604,17 @@ fn picker_box(frame: &mut Frame<'_>, app: &App, picker: &Picker) {
 /// rounded border. Returns where its text goes.
 fn dialog(frame: &mut Frame<'_>, theme: Theme, lines: Vec<Line<'static>>, most: u16) -> Rect {
     let area = frame.area();
+    let (_, inner) = dialog_rect(area, area.height, most);
+    let rows = total_rows(&lines, inner.width).saturating_add(4);
+    let (rect, inner) = dialog_rect(area, rows, most);
+    dialog_frame(frame, theme, rect);
+    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }), inner);
+    inner
+}
+
+/// Where a box of `rows` rows goes in `area`, and where its text does.
+fn dialog_rect(area: Rect, rows: u16, most: u16) -> (Rect, Rect) {
     let width = area.width.saturating_sub(4).min(most);
-    let inner = usize::from(width.saturating_sub(6)).max(1);
-    let rows: u16 = lines.iter().map(|l| wrapped_rows(l, inner)).sum::<u16>() + 4;
     let height = rows.min(area.height);
     let rect = Rect::new(
         area.x + (area.width - width) / 2,
@@ -1502,18 +1622,32 @@ fn dialog(frame: &mut Frame<'_>, theme: Theme, lines: Vec<Line<'static>>, most: 
         width,
         height,
     );
-    frame.render_widget(Clear, rect);
-    let block = Block::bordered()
+    (rect, dialog_block().inner(rect))
+}
+
+fn dialog_block() -> Block<'static> {
+    Block::bordered()
         .border_type(BorderType::Rounded)
-        .border_style(Style::new().fg(theme.border_strong()))
-        .style(Style::new().bg(theme.raised()).fg(theme.text()))
-        .padding(ratatui::widgets::Padding::symmetric(2, 1));
-    let inner = block.inner(rect);
+        .padding(ratatui::widgets::Padding::symmetric(2, 1))
+}
+
+/// The box itself, over what is under it.
+fn dialog_frame(frame: &mut Frame<'_>, theme: Theme, rect: Rect) {
+    frame.render_widget(Clear, rect);
     frame.render_widget(
-        Paragraph::new(lines).block(block).wrap(Wrap { trim: true }),
+        dialog_block()
+            .border_style(Style::new().fg(theme.border_strong()))
+            .style(Style::new().bg(theme.raised()).fg(theme.text())),
         rect,
     );
-    inner
+}
+
+/// The rows `lines` take when wrapped in `width` columns.
+fn total_rows(lines: &[Line<'_>], width: u16) -> u16 {
+    let width = usize::from(width).max(1);
+    lines.iter().fold(0, |rows, line| {
+        rows.saturating_add(wrapped_rows(line, width))
+    })
 }
 
 #[cfg(test)]
@@ -1562,5 +1696,179 @@ mod tests {
     #[test]
     fn names_are_spread_as_the_app_spaces_them() {
         assert_eq!(spread("Aashirvad"), "A A S H I R V A D");
+    }
+
+    /// An app of its own folders, and what it draws in a window of `size`.
+    fn drawn(app: &App, size: (u16, u16)) -> String {
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(size.0, size.1)).unwrap();
+        terminal.draw(|frame| draw(frame, app)).unwrap();
+        let buffer = terminal.backend().buffer().clone();
+        let mut text = String::new();
+        for y in 0..size.1 {
+            for x in 0..size.0 {
+                text.push_str(buffer[(x, y)].symbol());
+            }
+            text.push('\n');
+        }
+        text
+    }
+
+    fn app(size: (u16, u16)) -> (tempfile::TempDir, App) {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        std::fs::create_dir(&home).unwrap();
+        let spaces = crate::spaces::Spaces::new(temp.path().join("data"), home.clone());
+        let (tx, _rx) = std::sync::mpsc::channel();
+        (temp, App::new(spaces, home, tx, size))
+    }
+
+    fn press(app: &mut App, code: ratatui::crossterm::event::KeyCode) {
+        use ratatui::crossterm::event::{Event, KeyEvent, KeyModifiers};
+        app.handle(crate::app::Msg::Input(Event::Key(KeyEvent::new(
+            code,
+            KeyModifiers::NONE,
+        ))));
+    }
+
+    #[test]
+    fn a_question_longer_than_the_window_can_all_be_read() {
+        use ratatui::crossterm::event::KeyCode;
+        let size = (60, 12);
+        let (_temp, mut app) = app(size);
+        let lines: Vec<String> = (1..=20).map(|n| format!("server number {n}.")).collect();
+        app.question = Some(Question {
+            ask: crate::app::Ask::Quit,
+            title: "Allow them?".to_owned(),
+            lines,
+            yes: "allow",
+        });
+        let first = drawn(&app, size);
+        assert!(first.contains("Allow them?"), "{first}");
+        assert!(first.contains("↓ more"), "{first}");
+        assert!(first.contains("y allow"), "{first}");
+        let mut seen = first;
+        for _ in 0..30 {
+            press(&mut app, KeyCode::Down);
+            seen.push_str(&drawn(&app, size));
+        }
+        for n in 1..=20 {
+            assert!(seen.contains(&format!("server number {n}.")), "{n}: {seen}");
+        }
+        let last = drawn(&app, size);
+        assert!(last.contains("↑ back"), "{last}");
+        // Back up at once, however often ↓ was pressed at the end.
+        press(&mut app, KeyCode::Up);
+        assert!(!drawn(&app, size).contains("server number 20."));
+        // One that fits has no hint, in windows with and without room to spare.
+        app.question.as_mut().unwrap().lines.truncate(4);
+        for rows in [11, 12, 20] {
+            let shown = drawn(&app, (60, rows));
+            assert!(shown.contains("server number 4."), "{shown}");
+            assert!(shown.contains("y allow"), "{shown}");
+            assert!(!shown.contains("more"), "{rows}: {shown}");
+        }
+    }
+
+    #[test]
+    fn a_pasted_text_never_goes_under_a_question() {
+        use ratatui::crossterm::event::Event;
+        let (_temp, mut app) = app((80, 24));
+        app.question = Some(Question {
+            ask: crate::app::Ask::Quit,
+            title: "Quit?".to_owned(),
+            lines: Vec::new(),
+            yes: "quit",
+        });
+        app.handle(crate::app::Msg::Input(Event::Paste("/cd ~".to_owned())));
+        assert!(app.line.is_empty());
+        app.question = None;
+        app.handle(crate::app::Msg::Input(Event::Paste("/cd ~".to_owned())));
+        assert_eq!(app.line.text(), "/cd ~");
+    }
+
+    #[test]
+    fn a_long_picker_shows_what_is_selected() {
+        let size = (60, 14);
+        let (_temp, mut app) = app(size);
+        let options = (1..=40)
+            .map(|n| crate::dialog::PickOption {
+                value: n.to_string(),
+                label: format!("model-{n:02}"),
+                detail: "a very long detail that would take more than a row here".to_owned(),
+                chosen: false,
+            })
+            .collect();
+        app.dialog = Some(Dialog::Picker(Picker {
+            title: "Which model?".to_owned(),
+            options,
+            multi: false,
+            selected: 0,
+            purpose: crate::dialog::PickFor::Share,
+        }));
+        for at in [0, 1, 20, 38, 39] {
+            let Some(Dialog::Picker(picker)) = &mut app.dialog else {
+                unreachable!()
+            };
+            picker.selected = at;
+            let shown = drawn(&app, size);
+            assert!(shown.contains(&format!("model-{:02}", at + 1)), "{shown}");
+            assert!(shown.contains("choose"), "{shown}");
+            assert!(shown.contains(&format!("{} of 40", at + 1)), "{shown}");
+        }
+    }
+
+    /// Whatever the window's size, nothing is drawn outside it (a panic there
+    /// ends every space's programs).
+    #[test]
+    fn long_text_scrolls_to_keep_the_caret_in_view() {
+        assert_eq!(scrolled("short", 5, 10), ("short", 5));
+        assert_eq!(scrolled("0123456789abc", 13, 10), ("456789abc", 9));
+        assert_eq!(scrolled("0123456789abc", 2, 10), ("0123456789abc", 2));
+        // A wide character is hidden whole.
+        assert_eq!(scrolled("日本語の文", 10, 6), ("の文", 4));
+        assert_eq!(scrolled("", 0, 0), ("", 0));
+    }
+
+    #[test]
+    fn the_end_of_a_long_command_line_and_its_caret_show() {
+        let (_temp, mut app) = app((60, 24));
+        let typed = format!("/cd ~/{}/the-end", "very-long-folder-name/".repeat(6));
+        app.line.set(&typed);
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(60, 24)).unwrap();
+        terminal.draw(|frame| draw(frame, &app)).unwrap();
+        let cursor = terminal.get_cursor_position().unwrap();
+        assert!(cursor.x < 60, "{cursor:?}");
+        let row: String = (0..60)
+            .map(|x| {
+                terminal.backend().buffer()[(x, cursor.y)]
+                    .symbol()
+                    .to_owned()
+            })
+            .collect();
+        assert!(row.trim_end().ends_with("/the-end"), "{row:?}");
+    }
+
+    #[test]
+    fn every_window_size_can_be_drawn() {
+        let (_temp, mut app) = app((80, 24));
+        app.line.set("/cd ~/a/long/path/to/some/folder");
+        app.say("A message that is somewhat longer than a narrow window is wide.");
+        for question in [false, true] {
+            if question {
+                app.question = Some(Question {
+                    ask: crate::app::Ask::Quit,
+                    title: "Quit x8ai?".to_owned(),
+                    lines: vec!["Still running: a program with a long name.".to_owned(); 4],
+                    yes: "quit",
+                });
+            }
+            for cols in 1..90 {
+                for rows in 1..40 {
+                    drawn(&app, (cols, rows));
+                }
+            }
+        }
     }
 }

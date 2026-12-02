@@ -38,6 +38,18 @@ use crate::theme::Theme;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PaneId(pub u32);
 
+/// The fewest columns a pane's program gets, however few are shown. The emulator
+/// cannot hold a wide character in one: it panics, or never ends (its own
+/// `MIN_COLUMNS`).
+const MIN_COLUMNS: u16 = 2;
+
+fn usable(size: TerminalSize) -> TerminalSize {
+    TerminalSize {
+        cols: size.cols.max(MIN_COLUMNS),
+        ..size
+    }
+}
+
 pub struct Pane {
     pub id: PaneId,
     session: Arc<Session>,
@@ -64,6 +76,7 @@ impl Pane {
         size: TerminalSize,
         tx: Sender<Msg>,
     ) -> Result<Self, String> {
+        let size = usable(size);
         let session = sessions
             .spawn(program, size, events(id, tx))
             .map_err(|e| e.to_string())?;
@@ -73,6 +86,7 @@ impl Pane {
     /// A pane for a session already started (by the agent runtime) of `size`,
     /// whose events go to pane `id` (see [`events`]).
     pub fn new(id: PaneId, session: Arc<Session>, size: TerminalSize) -> Self {
+        let size = usable(size);
         let events = Listener::default();
         let config = Config {
             osc52: Osc52::Disabled,
@@ -131,10 +145,16 @@ impl Pane {
     }
 
     pub fn resize(&mut self, size: TerminalSize) {
-        if size == self.size || !size.is_valid() {
+        if !size.is_valid() {
+            return;
+        }
+        let size = usable(size);
+        if size == self.size {
             return;
         }
         self.size = size;
+        // Where a selection began is somewhere else now.
+        self.anchor = None;
         self.term.resize(Grid(size));
         if self.exit.is_none() {
             let _ = self.session.resize(size);
@@ -322,7 +342,9 @@ impl Pane {
             if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
                 continue;
             }
-            let c = if cell.flags.contains(Flags::HIDDEN) || cell.c.is_control() {
+            // A wide character with room for half of it is not shown.
+            let cut = cell.flags.contains(Flags::WIDE_CHAR) && col + 1 >= area.width;
+            let c = if cell.flags.contains(Flags::HIDDEN) || cell.c.is_control() || cut {
                 ' '
             } else {
                 cell.c
@@ -557,5 +579,37 @@ mod tests {
         assert_eq!(buf[(0, 0)].symbol(), "日");
         assert_eq!(buf[(2, 0)].symbol(), "本");
         assert_eq!(buf[(4, 0)].symbol(), "x");
+    }
+
+    /// The emulator panics, or never ends, on a wide character in one column:
+    /// either would take every space's programs with it.
+    #[test]
+    fn a_pane_squeezed_to_a_column_keeps_its_wide_characters() {
+        let (mut pane, _) = run("printf 'ok日本'; sleep 5", "ok");
+        let squeezed = TerminalSize { cols: 1, rows: 3 };
+        pane.resize(squeezed);
+        pane.feed("語語\r\n".as_bytes());
+        // Half of a wide character is not drawn over what is beside the pane.
+        let area = Rect::new(0, 0, 1, 3);
+        let mut buf = Buffer::empty(Rect::new(0, 0, 2, 3));
+        pane.render(area, &mut buf, Theme::new(true, true));
+        for y in 0..3 {
+            assert!(!["日", "本", "語"].contains(&buf[(0, y)].symbol()));
+        }
+        pane.resize(TerminalSize { cols: 40, rows: 6 });
+        pane.feed("again".as_bytes());
+        let area = Rect::new(0, 0, 40, 6);
+        let mut buf = Buffer::empty(area);
+        pane.render(area, &mut buf, Theme::new(true, true));
+        assert!(screen(&buf).contains("again"));
+    }
+
+    #[test]
+    fn a_selection_begun_before_a_resize_ends_there() {
+        let (mut pane, _) = run("printf ok; sleep 5", "ok");
+        pane.start_selection(38, 5);
+        pane.resize(TerminalSize { cols: 10, rows: 2 });
+        pane.extend_selection(2, 1);
+        assert_eq!(pane.end_selection(), None);
     }
 }

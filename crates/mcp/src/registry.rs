@@ -13,7 +13,7 @@ use x8ai_core::definition::DefinitionError;
 use x8ai_core::id::IntegrationId;
 use x8ai_core::mcp::{McpScope, McpScopeKind, McpServer, McpServerInput};
 
-use crate::files::{read_json, write_private};
+use crate::files::{Source, read_json, write_private};
 
 /// Most servers kept.
 pub const MAX_SERVERS: usize = 100;
@@ -23,7 +23,14 @@ const VERSION: u32 = 1;
 struct File {
     version: u32,
     servers: Vec<serde_json::Value>,
+    /// Ids of removed servers, never given to another: a session or a secret
+    /// that named one must not find a different server under it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    retired: Vec<String>,
 }
+
+/// How many removed ids are remembered; the oldest go first.
+const MAX_RETIRED: usize = 1024;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -41,8 +48,9 @@ pub enum Error {
 
 #[derive(Debug)]
 pub struct Registry {
-    file: PathBuf,
+    file: Source,
     servers: Vec<McpServer>,
+    retired: Vec<String>,
 }
 
 impl Registry {
@@ -50,11 +58,13 @@ impl Registry {
     /// damaged file or dropped entries.
     pub fn load(file: PathBuf) -> (Self, Vec<String>) {
         let mut warnings = Vec::new();
-        let (parsed, warning) = read_json::<File>(&file);
+        let (parsed, source, warning) = read_json::<File>(file.clone());
         warnings.extend(warning);
         let mut servers: Vec<McpServer> = Vec::new();
+        let mut retired = Vec::new();
         match parsed {
             Some(parsed) if parsed.version == VERSION => {
+                retired = parsed.retired;
                 for value in parsed.servers {
                     let server = serde_json::from_value::<McpServer>(value)
                         .map_err(|e| e.to_string())
@@ -82,7 +92,25 @@ impl Registry {
             None => {}
         }
         servers.truncate(MAX_SERVERS);
-        (Self { file, servers }, warnings)
+        retired.drain(..retired.len().saturating_sub(MAX_RETIRED));
+        (
+            Self {
+                file: source,
+                servers,
+                retired,
+            },
+            warnings,
+        )
+    }
+
+    /// Reads the file again: another x8ai may have changed it. Keeps what is
+    /// held when it cannot be read; returns the warnings.
+    pub fn reload(&mut self) -> Vec<String> {
+        let (read, warnings) = Self::load(self.file.path.clone());
+        if read.file.unreadable.is_none() {
+            *self = read;
+        }
+        warnings
     }
 
     pub fn servers(&self) -> &[McpServer] {
@@ -155,6 +183,10 @@ impl Registry {
     pub fn remove(&mut self, id: &str) -> Result<McpServer, Error> {
         let index = self.index(id)?;
         let removed = self.servers.remove(index);
+        self.retired.retain(|r| r != removed.id.as_str());
+        self.retired.push(removed.id.as_str().to_owned());
+        self.retired
+            .drain(..self.retired.len().saturating_sub(MAX_RETIRED));
         self.save()?;
         Ok(removed)
     }
@@ -191,7 +223,10 @@ impl Registry {
                     format!("{base}-{n}")
                 }
             })
-            .find(|candidate| self.servers.iter().all(|s| s.id.as_str() != candidate))
+            .find(|candidate| {
+                self.servers.iter().all(|s| s.id.as_str() != candidate)
+                    && !self.retired.contains(candidate)
+            })
             .and_then(|id| IntegrationId::new(id).ok())
             .expect("a free id")
     }
@@ -204,10 +239,11 @@ impl Registry {
                 .iter()
                 .map(|s| serde_json::to_value(s).expect("serializable"))
                 .collect(),
+            retired: self.retired.clone(),
         };
         let json = serde_json::to_vec_pretty(&file).expect("serializable");
         write_private(&self.file, &json).map_err(|e| Error::Io {
-            path: self.file.display().to_string(),
+            path: self.file.path.display().to_string(),
             detail: e.to_string(),
         })
     }

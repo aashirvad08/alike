@@ -110,8 +110,12 @@ impl Providers {
     /// A provider's status, with the last local detection: never a new one.
     pub(crate) fn status(&self, provider: &ModelProviderDefinition) -> ProviderStatus {
         let custom = lock(&self.settings)
-            .as_ref()
-            .map(|s| s.get(provider.id.as_str()).models)
+            .as_mut()
+            .map(|s| {
+                // As the file is now: `x8ai` changes it too.
+                s.reload();
+                s.get(provider.id.as_str()).models
+            })
             .unwrap_or_default();
         x8ai_providers::status(
             provider,
@@ -129,6 +133,7 @@ impl Providers {
         let settings = settings.as_mut().ok_or_else(|| {
             CommandError::new(ErrorCode::Internal, "provider settings are unavailable")
         })?;
+        settings.reload();
         change(settings).map_err(|e| {
             let code = match e {
                 x8ai_providers::settings::Error::InvalidModel(_) => ErrorCode::InvalidInput,

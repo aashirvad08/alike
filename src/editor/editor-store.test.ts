@@ -120,6 +120,29 @@ describe("EditorStore", () => {
     expect(tab(store, "README.md").dirty).toBe(false);
   });
 
+  it("saves one after the other when asked twice", async () => {
+    const { disk, store } = setup();
+    await store.open("src/main.py");
+    type(store, "src/main.py", "one\n");
+    const first = store.save("src/main.py");
+    type(store, "src/main.py", "two\n");
+    await Promise.all([first, store.save("src/main.py"), store.save("src/main.py")]);
+    expect(disk.files.get("src/main.py")!.text).toBe("print('hi')\none\ntwo\n");
+    expect(tab(store, "src/main.py")).toMatchObject({ dirty: false, disk: "synced", saving: false });
+  });
+
+  it("keeps what is typed while a changed file is read again", async () => {
+    const { disk, store } = setup();
+    await store.open("src/main.py");
+    disk.put("src/main.py", "from elsewhere\n");
+    const reconciled = store.diskChanged(["src/main.py"]);
+    await Promise.resolve();
+    type(store, "src/main.py", "typed\n");
+    await reconciled;
+    expect(store.stateOf("src/main.py")!.doc.toString()).toBe("print('hi')\ntyped\n");
+    expect(tab(store, "src/main.py")).toMatchObject({ dirty: true, disk: "changed" });
+  });
+
   it("keeps Windows line endings when saving", async () => {
     const { disk, store } = setup();
     disk.put("win.txt", "a\r\nb\r\n");
@@ -127,6 +150,85 @@ describe("EditorStore", () => {
     type(store, "win.txt", "c");
     await store.save("win.txt");
     expect(disk.files.get("win.txt")!.text).toBe("a\r\nb\r\nc");
+  });
+
+  it("takes the line endings the file has on disk when it is read again", async () => {
+    const { disk, store } = setup();
+    disk.put("win.txt", "a\r\nb\r\n");
+    await store.open("win.txt");
+    disk.put("win.txt", "a\nb\n");
+    await store.diskChanged(["win.txt"]);
+    expect(store.stateOf("win.txt")!.doc.lines).toBe(3);
+    type(store, "win.txt", "c");
+    await store.save("win.txt");
+    expect(disk.files.get("win.txt")!.text).toBe("a\nb\nc");
+
+    disk.put("win.txt", "x\r\ny\r\n");
+    await store.diskChanged(["win.txt"]);
+    type(store, "win.txt", "z");
+    await store.save("win.txt");
+    expect(disk.files.get("win.txt")!.text).toBe("x\r\ny\r\nz");
+  });
+
+  it("can't be edited or saved while frozen, and opens for another folder from scratch", async () => {
+    const { disk, store } = setup();
+    await store.open("README.md");
+    type(store, "README.md", "kept");
+    store.freeze(true);
+    expect(store.stateOf("README.md")!.readOnly).toBe(true);
+    await expect(store.save("README.md")).rejects.toThrow(/opening/);
+    expect(disk.writes).toEqual([]);
+    store.freeze(false);
+    expect(store.stateOf("README.md")!.readOnly).toBe(false);
+    await store.save("README.md");
+    expect(disk.files.get("README.md")!.text).toBe("# readme\nkept");
+
+    store.freeze(true);
+    store.closeAll();
+    await store.open("src/main.py");
+    expect(store.stateOf("src/main.py")!.readOnly).toBe(false);
+  });
+
+  it("freezes the tab the view shows through the view, keeping its place", async () => {
+    const { store } = setup();
+    await store.open("README.md");
+    await store.open("src/main.py");
+    let shown = store.stateOf("src/main.py")!;
+    store.attachView((path, spec) => {
+      if (path !== "src/main.py") return false;
+      shown = shown.update(spec).state;
+      store.applyViewState(path, shown);
+      return true;
+    });
+    const { revision } = store.get();
+    store.freeze(true);
+    expect(store.get().revision).toBe(revision);
+    expect(store.stateOf("src/main.py")).toBe(shown);
+    expect(shown.readOnly).toBe(true);
+    expect(store.stateOf("README.md")!.readOnly).toBe(true);
+  });
+
+  it("drops reads and saves that end after the folder changed", async () => {
+    const { disk, store } = setup();
+    const opening = store.open("README.md");
+    store.closeAll();
+    await opening;
+    expect(store.get().tabs).toEqual([]);
+
+    // The same path in the next folder opens on its own.
+    const late = store.open("src/main.py");
+    store.closeAll();
+    disk.put("src/main.py", "next folder\n");
+    await Promise.all([late, store.open("src/main.py")]);
+    expect(store.stateOf("src/main.py")!.doc.toString()).toBe("next folder\n");
+
+    type(store, "src/main.py", "x");
+    const saving = store.save("src/main.py");
+    store.closeAll();
+    await store.open("src/main.py");
+    await saving;
+    expect(tab(store, "src/main.py")).toMatchObject({ dirty: false, saving: false, disk: "synced" });
+    expect(store.stateOf("src/main.py")!.doc.toString()).toBe("next folder\nx");
   });
 
   it("follows the disk for unmodified tabs", async () => {
@@ -174,6 +276,16 @@ describe("EditorStore", () => {
     expect(store.get().tabs[0]).toMatchObject({ path: "lib/main.py", name: "main.py" });
     expect(store.get().active).toBe("lib/main.py");
     expect(store.stateOf("lib/main.py")).toBeDefined();
+  });
+
+  it("closes a deleted file's tab when another is renamed onto it", async () => {
+    const { disk, store } = setup();
+    await store.open("README.md");
+    await store.open("src/main.py");
+    disk.delete("README.md");
+    store.renamed("src/main.py", "README.md");
+    expect(store.get().tabs.map((t) => t.path)).toEqual(["README.md"]);
+    expect(store.stateOf("README.md")!.doc.toString()).toBe("print('hi')\n");
   });
 
   it("closes tabs and activates a neighbour", async () => {

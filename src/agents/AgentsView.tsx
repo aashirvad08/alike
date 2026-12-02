@@ -145,7 +145,7 @@ function IsolationNote({ isolation }: { isolation: WorkspaceIsolation }) {
   }
   return (
     <p className="agents-note agents-note-warning" role="status">
-      {isolation.reason} Agents are not isolated here: one at a time runs directly in this folder.
+      {isolation.reason}
     </p>
   );
 }
