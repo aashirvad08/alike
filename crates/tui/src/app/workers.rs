@@ -1,14 +1,21 @@
 //! The answers to an orchestrating agent's tools (ADR 0026, `crate::workers`):
 //! asked on the session's own socket, answered here with what the app knows.
+//! A worker is an ordinary agent session, started only as Enter on its row in
+//! the Agents panel would start it, in a pane beside the orchestrator.
 
 use std::path::Path;
 
-use serde_json::json;
+use serde_json::{Value, json};
+use x8ai_agents::{AgentSession, SessionState, adapter};
 use x8ai_core::agent::{AgentDefinition, AgentSessionId};
+use x8ai_core::terminal::TerminalSize;
 
 use super::App;
+use super::agent_panel::Run;
 use crate::agents::{Isolated, Key};
-use crate::workers::{Call, MAX_RUNNING};
+use crate::layout::Axis;
+use crate::pane::PaneId;
+use crate::workers::{Call, MAX_LABEL, MAX_RUNNING, MAX_STARTED, Worker};
 
 impl App {
     /// Answers a tool call of a session's agent.
@@ -16,13 +23,15 @@ impl App {
         let answer = match call.tool.as_str() {
             _ if !call.arguments.is_object() => Err("the arguments must be an object".to_owned()),
             "list_agents" => self.list_agents(call.session),
+            "spawn_agent" => self.spawn_agent(call.session, &call.arguments),
             other => Err(format!("unknown tool: {other}")),
         };
         let _ = call.reply.send(answer);
     }
 
     /// The agents session `session`'s agent may start now, each as Enter on its
-    /// row in the Agents panel would start it, and why each other can't be.
+    /// row in the Agents panel would start it, why each other can't be, and the
+    /// workers it started.
     fn list_agents(&mut self, session: AgentSessionId) -> Result<String, String> {
         let record = self
             .agents
@@ -39,13 +48,212 @@ impl App {
                 Some(why) => cannot.push(json!({ "agent": agent, "name": name, "why": why })),
             }
         }
+        let workers: Vec<Value> = self
+            .crews
+            .get(&session)
+            .map(|crew| crew.workers.as_slice())
+            .unwrap_or_default()
+            .iter()
+            .map(|worker| {
+                let record = self.agents.runtime.get(worker.session);
+                json!({
+                    "worker": worker.number,
+                    "agent": worker.agent,
+                    "label": worker.label,
+                    "state": record.as_ref().map_or_else(|| "removed".to_owned(), state),
+                    "branch": record.and_then(|r| r.worktree).map(|w| w.branch),
+                })
+            })
+            .collect();
         let answer = json!({
             "canStart": can,
             "cannotStart": cannot,
-            "workers": [],
+            "workers": workers,
             "maxRunning": MAX_RUNNING,
         });
         Ok(serde_json::to_string_pretty(&answer).expect("serializable"))
+    }
+
+    /// Starts a worker for session `orchestrator`'s agent: `agent` on `task`,
+    /// in a session of its own made as Enter on its row would make it, in a
+    /// pane beside the orchestrator's. Nothing is asked: what is not allowed
+    /// already is refused, with the reason.
+    fn spawn_agent(
+        &mut self,
+        orchestrator: AgentSessionId,
+        arguments: &Value,
+    ) -> Result<String, String> {
+        let text = |key: &str| arguments.get(key).and_then(Value::as_str);
+        let agent = text("agent")
+            .ok_or("agent: which agent to start, as list_agents names it (\"claude-code\")")?;
+        let task = text("task").ok_or("task: what it is to do, its first prompt")?;
+        let label = text("label").unwrap_or("").trim();
+        if label.chars().count() > MAX_LABEL || label.chars().any(char::is_control) {
+            return Err(format!(
+                "label: at most {MAX_LABEL} characters, on one line"
+            ));
+        }
+        adapter::check_task(task)?;
+        let record = self
+            .agents
+            .runtime
+            .get(orchestrator)
+            .ok_or("your session is gone")?;
+        let root = record.workspace.clone();
+        let definition = self
+            .agents
+            .definition(agent)
+            .cloned()
+            .ok_or_else(|| format!("there is no agent {agent:?}: list_agents names them"))?;
+        if let Some(why) = self.why_not_worker(&definition, &root) {
+            return Err(why);
+        }
+        let crew = self.crews.get(&orchestrator);
+        let started = crew.map_or(0, |c| c.workers.len());
+        let running = crew.map_or(0, |c| {
+            c.workers
+                .iter()
+                .filter(|w| {
+                    self.agents
+                        .runtime
+                        .get(w.session)
+                        .is_some_and(|s| s.state == SessionState::Running)
+                })
+                .count()
+        });
+        if running >= MAX_RUNNING {
+            return Err(format!(
+                "{running} of your workers are running, the most at a time; wait for one to end, or stop one"
+            ));
+        }
+        if started >= MAX_STARTED {
+            return Err(format!(
+                "you started {MAX_STARTED} workers, the most while x8ai runs"
+            ));
+        }
+        let (at, beside) = self
+            .views
+            .iter()
+            .enumerate()
+            .find_map(|(i, view)| view.agent_pane(orchestrator).map(|pane| (i, pane)))
+            .ok_or("your pane is gone")?;
+
+        // The session, as Enter on its row would make it, allowed as it is.
+        let draft = self
+            .drafts
+            .get(&(root.clone(), agent.to_owned()))
+            .cloned()
+            .unwrap_or_default();
+        let mut plan = self.agents.plan_with(
+            agent,
+            &root,
+            draft.model.as_ref(),
+            &self.services,
+            Key::Present,
+        )?;
+        let selection = self
+            .agents
+            .mcp_new(&definition, &root, &draft.mcp, &mut self.services)?;
+        let skills =
+            self.agents
+                .skills_new(&definition, &root, &draft.skills, &mut self.services)?;
+        self.spaces
+            .authorize(&plan)
+            .map_err(|denied| denied.to_string())?;
+        let trust = self.spaces.trust_store();
+        let approvals = self.services.mcp_approvals();
+        x8ai_mcp::authorize(&root, &selection.prepared, &trust, &approvals)
+            .map_err(|denied| denied.to_string())?;
+        // Never x8ai's own server: workers do not start workers.
+        plan.mcp = selection.attached.clone();
+        plan.skills = skills
+            .iter()
+            .map(x8ai_core::skill::Skill::reference)
+            .collect();
+        let session = self.agents.create(&plan)?;
+        let made = self
+            .agents
+            .runtime
+            .get(session)
+            .ok_or("its session is gone")?;
+
+        // Below the last of its workers whose pane is there, else beside it.
+        let number = started + 1;
+        let title = if label.is_empty() {
+            format!("{number} · {agent}")
+        } else {
+            format!("{number} · {agent} · {label}")
+        };
+        let last = self.crews.get(&orchestrator).and_then(|crew| {
+            crew.workers
+                .iter()
+                .rev()
+                .find_map(|w| self.views[at].agent_pane(w.session))
+        });
+        let (spot, size) = self.worker_spot(at, beside, last);
+        let run = Run {
+            workers: false,
+            task: Some(task),
+            title,
+            size,
+        };
+        let slot = match self.start_agent(&made, &definition, &selection, run) {
+            Ok(slot) => slot,
+            Err(error) => {
+                self.agents.runtime.fail(session, error.clone());
+                self.refresh_panel();
+                return Err(error);
+            }
+        };
+        let view = &mut self.views[at];
+        match spot {
+            Some((target, axis)) => {
+                self.next_split += 1;
+                if let Err(slot) = view.split_beside(slot, target, axis, self.next_split) {
+                    view.add_tab_behind(*slot);
+                }
+            }
+            None => view.add_tab_behind(slot),
+        }
+        self.crews
+            .entry(orchestrator)
+            .or_default()
+            .workers
+            .push(Worker {
+                number,
+                session,
+                agent: agent.to_owned(),
+                label: label.to_owned(),
+            });
+        self.refresh_panel();
+        let answer = json!({
+            "worker": number,
+            "agent": agent,
+            "branch": made.worktree.map(|w| w.branch),
+        });
+        Ok(serde_json::to_string_pretty(&answer).expect("serializable"))
+    }
+
+    /// Where a worker's pane goes in view `at`, and its size: below `last`,
+    /// the orchestrator's last worker still there, or else beside the
+    /// orchestrator's pane `beside`; in a tab of its own (`None`) when neither
+    /// leaves it big enough.
+    fn worker_spot(
+        &self,
+        at: usize,
+        beside: PaneId,
+        last: Option<PaneId>,
+    ) -> (Option<(PaneId, Axis)>, TerminalSize) {
+        let area = self.area();
+        let view = &self.views[at];
+        let (target, axis) = match last {
+            Some(last) => (last, Axis::Down),
+            None => (beside, Axis::Right),
+        };
+        match view.split_size_of(area, target, axis) {
+            Some(size) => (Some((target, axis)), size),
+            None => (None, view.new_pane_size(area)),
+        }
     }
 
     /// Why `definition`'s agent can't be started as a worker in `root` now, as
@@ -61,6 +269,12 @@ impl App {
                     "each worker needs a Git worktree of its own, and {reason}"
                 ));
             }
+        }
+        if let Err(reason) = adapter::first_prompt_support(definition.id.as_str()) {
+            return Some(format!(
+                "{} can't be given its task: {reason}",
+                definition.name
+            ));
         }
         let draft = self
             .drafts
@@ -108,5 +322,18 @@ impl App {
             ));
         }
         None
+    }
+}
+
+/// A worker's state, in a few words.
+fn state(session: &AgentSession) -> String {
+    match &session.state {
+        SessionState::Running => "running".to_owned(),
+        SessionState::NotRunning => "not running".to_owned(),
+        SessionState::Exited(exit) => match (exit.code, &exit.signal) {
+            (_, Some(signal)) => format!("ended by {signal}"),
+            (code, None) => format!("exited with code {code}"),
+        },
+        SessionState::Failed(reason) => format!("failed: {reason}"),
     }
 }

@@ -1395,7 +1395,8 @@ fn configure_error(error: ConfigureError) -> CommandError {
         | ConfigureError::InvalidModel(_)
         | ConfigureError::McpUnsupported { .. }
         | ConfigureError::SkillsUnsupported { .. }
-        | ConfigureError::SkillsTooLong => ErrorCode::InvalidInput,
+        | ConfigureError::SkillsTooLong
+        | ConfigureError::FirstPrompt { .. } => ErrorCode::InvalidInput,
     };
     CommandError::new(code, error.to_string())
 }

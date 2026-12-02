@@ -369,6 +369,40 @@ impl SpaceView {
         self.focus = Focus::Panes;
     }
 
+    /// A new tab with `slot` in it, behind the others: the open tab and what
+    /// has the keys stay as they are.
+    pub fn add_tab_behind(&mut self, slot: Slot) {
+        let id = slot.pane.id;
+        self.slots.push(slot);
+        self.tabs.push(Tab {
+            tree: Tree::Pane(id),
+            focused: id,
+            zoomed: false,
+        });
+        if self.tabs.len() == 1 {
+            self.active = 0;
+        }
+    }
+
+    /// Splits pane `target`, in whichever tab has it: `slot` goes right of it
+    /// or below it. The open tab and what has the keys stay as they are.
+    /// `slot` is handed back when no tab has `target`.
+    pub fn split_beside(
+        &mut self,
+        slot: Slot,
+        target: PaneId,
+        axis: Axis,
+        split: u32,
+    ) -> Result<(), Box<Slot>> {
+        let id = slot.pane.id;
+        let Some(tab) = self.tabs.iter_mut().find(|t| t.tree.contains(target)) else {
+            return Err(Box::new(slot));
+        };
+        tab.tree.split(target, id, axis, split);
+        self.slots.push(slot);
+        Ok(())
+    }
+
     /// Splits the focused pane: `slot` goes right of it or below it, focused.
     pub fn split(&mut self, slot: Slot, axis: Axis, split: u32) {
         let id = slot.pane.id;
@@ -560,12 +594,19 @@ impl SpaceView {
     /// out evenly; `None` when that leaves it narrower than [`MIN_COLS`]
     /// (side by side) or shorter than [`MIN_ROWS`] (below).
     pub fn split_size(&self, area: Rect, axis: Axis) -> Option<TerminalSize> {
-        let Some(tab) = self.tab() else {
-            return Some(self.new_pane_size(area));
-        };
+        match self.tab() {
+            Some(tab) => self.split_size_of(area, tab.focused, axis),
+            None => Some(self.new_pane_size(area)),
+        }
+    }
+
+    /// The same for a split of pane `target`, in whichever tab has it; `None`
+    /// also when no tab has it.
+    pub fn split_size_of(&self, area: Rect, target: PaneId, axis: Axis) -> Option<TerminalSize> {
+        let tab = self.tabs.iter().find(|t| t.tree.contains(target))?;
         let added = PaneId(u32::MAX);
         let mut tree = tab.tree.clone();
-        tree.split(tab.focused, added, axis, u32::MAX);
+        tree.split(target, added, axis, u32::MAX);
         let body = tree.layout(self.panes_area(area)).area_of(added)?.body;
         let fits = match axis {
             Axis::Right => body.width >= MIN_COLS,

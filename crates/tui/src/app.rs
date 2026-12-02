@@ -222,6 +222,8 @@ pub struct App {
     catalog: Vec<x8ai_core::catalog::CatalogItem>,
     /// Agents whose panes were closed while they ran: still ending.
     ending: Vec<AgentSessionId>,
+    /// The workers each orchestrating agent started in this run (ADR 0026).
+    crews: std::collections::HashMap<AgentSessionId, crate::workers::Crew>,
     spaces: Spaces,
     sessions: Sessions,
     tx: Sender<Msg>,
@@ -273,6 +275,7 @@ impl App {
             drafts: std::collections::HashMap::new(),
             catalog: Vec::new(),
             ending: Vec::new(),
+            crews: std::collections::HashMap::new(),
             spaces,
             sessions: Sessions::default(),
             tx,
