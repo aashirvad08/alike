@@ -124,10 +124,12 @@ sys.stdin.readline()
 /// `spawn` says what it does with the tools: nothing (`""`), start workers
 /// (`"1"`), or start one and watch it (`"watch"`).
 struct Trial {
-    _temp: tempfile::TempDir,
-    home: PathBuf,
-    sockets: tempfile::TempDir,
+    // Fields drop in this order: `x8ai` stops its server while the home
+    // that holds its process id is still there, even when a test fails.
     x8ai: X8ai,
+    sockets: tempfile::TempDir,
+    home: PathBuf,
+    _temp: tempfile::TempDir,
 }
 
 fn trial(spawn: &str) -> Trial {
