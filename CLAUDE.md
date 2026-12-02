@@ -19,6 +19,8 @@ they don't say. The repo is public, so keep secrets and personal details out.
 
 - The five-step plan to ship x8ai as a terminal program through Homebrew is done
   (ADRs 0020 to 0024). v0.6.0 gave it the desktop app's look (ADR 0025).
+- v0.7.1 added an orchestrator, where an agent starts agents in panes (ADR 0026),
+  and context between agents and settings between spaces (ADR 0027).
 - The Tauri desktop app still works and shares x8ai's data. It may be removed
   later; that is undecided. The README is written for the terminal version.
 
