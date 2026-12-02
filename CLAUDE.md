@@ -6,11 +6,12 @@ they don't say. The repo is public, so keep secrets and personal details out.
 
 ## How to work here
 
-- On a multi-step plan, finish one step, commit and push it, say plainly that it
-  is complete, and wait for approval before starting the next. Never roll into
-  the next step on your own.
-- Work lands directly on `main`; there have been no pull requests so far. Push
-  only when asked.
+- Work goes through pull requests, pushed as `aashirvad08` only; never push to
+  `main` directly. The user reviews, approves and merges them.
+- On a multi-step plan, open a pull request for each finished step, say plainly
+  that it is up, and carry on with the next step without waiting for the merge.
+  A step whose predecessor isn't merged yet branches off it, so the pull
+  requests stack; more commits can go to an open one.
 - Commits look like `feat(tui): …`, `test(tui): …` and `docs: …`, with code and
   docs in separate commits.
 
@@ -25,8 +26,9 @@ they don't say. The repo is public, so keep secrets and personal details out.
 
 1. Bump `version` in `crates/tui/Cargo.toml` (x8ai has its own version, not the
    workspace's), and run `cargo build -p x8ai` to update `Cargo.lock`.
-2. Push to `main` and wait for CI to pass before tagging, because a release can't
-   be cleanly taken back. CI takes 15 to 20 minutes.
+2. Open a pull request for it. Once it is merged, wait for CI on `main` to pass
+   before tagging, because a release can't be cleanly taken back. CI takes 15
+   to 20 minutes.
 3. Make an annotated tag, `git tag -a v<version> -m "x8ai <version>: <summary>"`,
    and push only that tag. The release workflow fails if it doesn't match the
    crate's version.
