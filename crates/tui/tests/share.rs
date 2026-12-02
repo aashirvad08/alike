@@ -92,13 +92,17 @@ fn a_space_gets_another_ones_launch_choices_servers_and_skills_never_its_trust()
     x8ai.keys(&format!("{CTRL_G}h"));
     x8ai.wait_for("esc  back to proj");
     x8ai.keys("/share other\r");
-    let screen = x8ai.wait_until("what goes", |s| s.contains("What goes to “other”?"));
+    // The whole list, not just its title: the screen is drawn a part at a time.
+    let screen = x8ai.wait_until("what goes", |s| {
+        s.contains("What goes to “other”?") && s.contains("Skill Zebra rule")
+    });
     assert!(screen.contains("Launch choices"), "{screen}");
     assert!(screen.contains("MCP server Echo"), "{screen}");
     assert!(screen.contains("Skill Zebra rule"), "{screen}");
     x8ai.keys("\r");
-    let screen = x8ai.wait_until("the question", |s| s.contains("y give"));
-    assert!(screen.contains("Give “other” these?"), "{screen}");
+    let screen = x8ai.wait_until("the question", |s| {
+        s.contains("Give “other” these?") && s.contains("y give")
+    });
     assert!(
         screen.contains("A copy of the MCP server Echo (stdio)"),
         "{screen}"
