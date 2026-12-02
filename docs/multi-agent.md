@@ -191,6 +191,37 @@ trailing newline. Pure functions in `src/agents/context.ts` compose and clean
 it; the terminal's text is read through `TerminalReader`
 (`src/terminal/terminals.ts`), so only `src/terminal/` touches the emulator.
 
+## Workers: an agent starts agents (ADR 0026)
+
+In `x8ai`, an agent launched with `w` in the Agents panel can start other
+agents, its workers, each in a pane beside it that the user watches. It does
+so through `x8ai`'s own MCP server (docs/mcp.md). Being built in steps
+(roadmap step T7); so far `list_agents` and `spawn_agent`.
+
+- **A worker is an ordinary session**, made exactly as Enter on its agent's row
+  would make it: that row's model, MCP servers and skills, in a worktree of its
+  own on a new branch from the commit the user has checked out. It is listed in
+  the Agents panel, reviewed with `c` and removed only by the user. It never
+  gets `x8ai`'s own server, so workers do not start workers.
+- **Only what is allowed already:** a trusted Git repository, an agent that is
+  installed and allowed in the folder with its launch choices, and its MCP
+  servers allowed too. Anything else is refused with the reason, and no
+  question box opens: one that opened while the user typed elsewhere could be
+  answered by accident.
+- **Its task is its first prompt**, one argument before every other the app
+  adds: `claude "<task>"`, `codex "<task>"`. It holds a space and does not
+  begin with `-`, so it is never read as one of the agent's commands or
+  options, and it has no control characters but newlines and tabs (at most
+  16 KiB). OpenCode documents no way to give its full-screen interface a first
+  prompt, and a bare argument is a project folder to it, so it is refused as
+  a worker.
+- **Where it goes:** the first worker splits the orchestrator's pane side by
+  side, and each next one goes below the last worker still there, so they
+  share one column. When that would leave a pane under 20 columns or 5 rows,
+  it goes to a new tab behind the others. The keys stay where they are.
+- **Limits:** 6 workers running at a time per orchestrator, 20 started while
+  `x8ai` runs.
+
 ## Security boundaries
 
 | Rule | How |

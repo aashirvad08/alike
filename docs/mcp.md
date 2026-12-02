@@ -272,9 +272,10 @@ prepared servers, and every launch must match one of them.
 
 `x8ai` can give a session one more server, its own, so that its agent can start
 other agents in panes beside it (ADR 0026, roadmap step T7). Built so far:
-`list_agents`, which says which agents it may start in the folder, and why each
-other one can't be started yet. The tools that start, watch and stop workers
-come in the next steps.
+`list_agents`, which says which agents it may start in the folder, why each
+other one can't be started yet, and the workers it started; and
+`spawn_agent`, which starts one on a task (docs/multi-agent.md, "Workers"). The
+tools that watch and stop workers come next.
 
 - **Turned on per launch:** `w` on an agent's row in the Agents panel, shown
   with the other choices (`→ workers`). Only agents whose adapter takes MCP
@@ -432,7 +433,10 @@ supplies a command, a path, a socket or a value.
 - `crates/mcp/src/builtin.rs`: its JSON-RPC, versions, tool errors, what it
   refuses, and a line too long.
 - `crates/tui/tests/workers.rs`, end to end: `w`, the approval, and
-  `list_agents` through the bridge; without `w`, no such server.
+  `list_agents` through the bridge; without `w`, no such server. An
+  orchestrator starts two workers, each on its task, in one column beside it,
+  keeps the keys, and is refused a task that begins with `-` and an agent
+  that isn't installed; workers get no such server.
 - `crates/agents/tests/mcp.rs`:
   - Claude Code's `--mcp-config`;
   - model and MCP together;

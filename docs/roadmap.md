@@ -31,7 +31,7 @@ the phases. Each step is pushed and released before the next starts.
 | T4 | Models, MCP, skills, the catalog and add-ons | **Complete** |
 | T5 | A background process: spaces outlive the window, and `x8ai` reattaches | **Complete** |
 | T6 | The app's look: its palette, greeting, bars, panels and dialogs | **Complete** |
-| T7 | An orchestrator: an agent starts agents, each in a pane | In progress: steps 1–2 |
+| T7 | An orchestrator: an agent starts agents, each in a pane | In progress: steps 1–3 |
 
 ---
 
