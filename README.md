@@ -289,6 +289,9 @@ three parts and give each to an agent".
   stay where they are. Once no room is left there, the next opens in a tab of
   its own and the rest go below it in that tab. Click a worker to type in it;
   review its branch with **c**, as for any session.
+- In the Agents panel the workers are listed under the agent, by number as
+  their panes are titled (`1 · Claude Code · parser  running`). **Enter** on
+  one shows its pane.
 - Six workers run at a time at most, and an agent starts twenty while x8ai
   runs. Past that the agent is told no, and why.
 - The agent can wait for its workers, read their screens, see what they
