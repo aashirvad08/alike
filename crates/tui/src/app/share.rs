@@ -308,7 +308,10 @@ impl App {
 
 /// Launch choices that choose nothing.
 fn is_default(draft: &Draft) -> bool {
-    draft.model.is_none() && draft.mcp.is_empty() && draft.skills.is_empty() && !draft.workers
+    draft.model.is_none()
+        && draft.mcp.is_empty()
+        && draft.skills.is_empty()
+        && draft.workers.is_none()
 }
 
 fn transport_name(transport: &McpServerTransport) -> &'static str {

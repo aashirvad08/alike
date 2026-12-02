@@ -39,8 +39,9 @@ pub struct Draft {
     pub model: Option<ModelSelection>,
     pub mcp: Vec<IntegrationId>,
     pub skills: Vec<IntegrationId>,
-    /// It gets `x8ai`'s own MCP server, to start agents in panes (ADR 0026).
-    pub workers: bool,
+    /// It gets `x8ai`'s own MCP server, to start agents (ADR 0026), and where
+    /// they open (ADR 0028).
+    pub workers: Option<crate::workers::Place>,
 }
 
 /// A box on top: a form or a picker.

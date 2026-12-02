@@ -196,11 +196,26 @@ fn trial(spawn: &str) -> Trial {
 /// `w` on Claude Code, then Enter: trusted and allowed with x8ai's own
 /// server, asked about once.
 fn launch_with_workers(x8ai: &mut X8ai) {
+    choose_workers(x8ai, false);
+    allow_and_launch(x8ai);
+}
+
+/// `w` on Claude Code, twice for its workers in a tab of their own (`tab`).
+fn choose_workers(x8ai: &mut X8ai, tab: bool) {
     x8ai.keys(&format!("{CTRL_G}a"));
     x8ai.wait_for("w workers");
     x8ai.keys("gw");
     x8ai.wait_for("Claude Code's next session can start agents allowed here");
     x8ai.wait_for("→ workers");
+    if tab {
+        x8ai.keys("w");
+        x8ai.wait_for("in a tab of their own.");
+        x8ai.wait_for("→ workers in a tab");
+    }
+}
+
+/// Enter on the chosen agent: trusted and allowed, asked about once.
+fn allow_and_launch(x8ai: &mut X8ai) {
     x8ai.keys("\r");
     x8ai.wait_until("trust asked", |s| {
         s.contains("Trust “proj”?") && s.contains("y trust")
@@ -245,10 +260,11 @@ fn an_agent_launched_with_w_gets_x8ais_tools_once_allowed() {
         "the approval is recorded"
     );
 
-    // w again: the next session gets no such server, and nothing is asked.
+    // w twice more, past workers in a tab: the next session gets no such
+    // server, and nothing is asked.
     x8ai.keys(&format!("{CTRL_G}a"));
     x8ai.wait_for("w workers");
-    x8ai.keys("gw");
+    x8ai.keys("gww");
     x8ai.wait_for("Claude Code's next session starts no agents.");
     x8ai.keys("\r");
     x8ai.wait_for("SERVERS:none");
@@ -369,5 +385,46 @@ fn six_workers_run_at_most_and_those_with_no_room_beside_go_in_a_tab() {
     let (_, fifth_row) = x8ai.find("─ 5 · claude-code").unwrap();
     let (_, sixth_row) = x8ai.find("─ 6 · claude-code").unwrap();
     assert!(sixth_row > fifth_row, "{screen}");
+    quit(trial);
+}
+
+#[test]
+fn w_twice_puts_the_workers_in_a_tab_of_their_own_listed_by_name() {
+    let mut trial = trial("1");
+    let x8ai = &mut trial.x8ai;
+    choose_workers(x8ai, true);
+    allow_and_launch(x8ai);
+    let screen = x8ai.wait_for("FAKE-CLAUDE-DONE");
+    assert!(screen.contains("SPAWNED:1:claude-code"), "{screen}");
+    assert!(screen.contains("SPAWNED:2"), "{screen}");
+
+    // No worker beside the orchestrator: they are in a tab behind it, named
+    // by the first, and listed under it in the Agents panel.
+    assert!(x8ai.find("─ 1 · claude-code").is_none(), "{screen}");
+    assert!(x8ai.find("─ 2 · claude-code").is_none(), "{screen}");
+    assert_eq!(
+        x8ai.find("3 1 · claude-code · parser").map(|(_, row)| row),
+        Some(0),
+        "{screen}"
+    );
+    let (lead_col, lead_row) = x8ai.find("Claude Code  running · 2 workers").unwrap();
+    let (first_col, first_row) = x8ai.find("1 · Claude Code · parser  running").unwrap();
+    assert_eq!(
+        (first_col, first_row),
+        (lead_col + 2, lead_row + 1),
+        "{screen}"
+    );
+
+    // Enter on the second shows the tab: the second below the first there.
+    x8ai.keys(&format!("{CTRL_G}a"));
+    x8ai.wait_for("w workers");
+    x8ai.keys("G\r");
+    let screen = x8ai.wait_until("both workers", |s| {
+        s.contains("WORKER-TASK:Write parser") && s.contains("WORKER-TASK:Write docs")
+    });
+    let (_, first_row) = x8ai.find("─ 1 · claude-code · parser").unwrap();
+    let (_, second_row) = x8ai.find("─ 2 · claude-code").unwrap();
+    assert!(second_row > first_row, "{screen}");
+    assert!(!screen.contains("FAKE-CLAUDE-DONE"), "{screen}");
     quit(trial);
 }
