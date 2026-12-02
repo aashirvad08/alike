@@ -339,3 +339,35 @@ fn secrets_live_in_the_secret_store_only() {
     assert!(!format!("{prepared:?}").contains(TOKEN));
     assert!(Path::new(&m.root).join("data").read_dir().unwrap().count() == 1);
 }
+
+#[test]
+fn x8ai_s_own_server_is_allowed_by_version_and_goes_with_trust() {
+    let m = machine();
+    let file = m.root.join("data/mcp-approvals.json");
+    let (mut approvals, _) = Approvals::load(file.clone());
+    let other = m.root.join("other");
+    assert!(!approvals.is_built_in_approved(&m.workspace, "x8ai--workers", 1));
+    approvals
+        .approve_built_in(&m.workspace, "x8ai--workers", 1)
+        .unwrap();
+
+    // Kept across a restart, for that folder and version only.
+    let (mut approvals, warning) = Approvals::load(file.clone());
+    assert_eq!(warning, None);
+    assert!(approvals.is_built_in_approved(&m.workspace, "x8ai--workers", 1));
+    assert!(!approvals.is_built_in_approved(&m.workspace, "x8ai--workers", 2));
+    assert!(!approvals.is_built_in_approved(&other, "x8ai--workers", 1));
+    assert!(!approvals.was_approved(&m.workspace, "x8ai--workers"));
+
+    // Older versions read the file as before: every folder still lists its
+    // servers.
+    let saved: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    assert_eq!(saved["workspaces"][0]["servers"], serde_json::json!([]));
+
+    // Forgetting a registry server keeps it; removing the folder's trust does not.
+    approvals.forget("github").unwrap();
+    assert!(approvals.is_built_in_approved(&m.workspace, "x8ai--workers", 1));
+    approvals.revoke_all(&m.workspace).unwrap();
+    let (approvals, _) = Approvals::load(file);
+    assert!(!approvals.is_built_in_approved(&m.workspace, "x8ai--workers", 1));
+}

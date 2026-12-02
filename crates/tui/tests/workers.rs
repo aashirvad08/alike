@@ -1,0 +1,167 @@
+//! `x8ai` end to end, ADR 0026 step 2: an agent launched with `w` gets
+//! `x8ai`'s own MCP server, after the approval says so, and its `list_agents`
+//! tool answers which agents it may start in the folder. Without `w`, a
+//! session gets no such server.
+//!
+//! The agent is a Python script named `claude` that does what Claude Code does
+//! with `--mcp-config`: it starts the bridge and speaks MCP through it.
+
+mod common;
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use common::{CTRL_G, X8ai};
+
+fn script(path: &Path, text: &str) {
+    fs::write(path, text).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let status = Command::new("git")
+        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .status()
+        .unwrap();
+    assert!(status.success(), "git {args:?}");
+}
+
+/// The test's own python3, by its absolute path, for the stand-in agent.
+fn python() -> PathBuf {
+    std::env::var("PATH")
+        .unwrap_or_default()
+        .split(':')
+        .map(|dir| Path::new(dir).join("python3"))
+        .find(|p| p.is_file())
+        .expect("python3 on PATH")
+}
+
+/// Prints the MCP servers it was given and, for `x8ai`, what its tools say.
+const AGENT: &str = r#"
+import json, subprocess, sys
+args = sys.argv[1:]
+config = args[args.index("--mcp-config") + 1] if "--mcp-config" in args else None
+servers = json.loads(config)["mcpServers"] if config else {}
+print("SERVERS:%s" % (",".join(sorted(servers)) or "none"), flush=True)
+if "x8ai" in servers:
+    server = servers["x8ai"]
+    bridge = subprocess.Popen([server["command"]] + server["args"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    def ask(message):
+        bridge.stdin.write((json.dumps(message) + "\n").encode())
+        bridge.stdin.flush()
+        if "id" in message:
+            return json.loads(bridge.stdout.readline())
+    hello = ask({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "fake", "version": "1"}}})
+    print("HELLO:%s" % hello["result"]["serverInfo"]["name"], flush=True)
+    ask({"jsonrpc": "2.0", "method": "notifications/initialized"})
+    tools = ask({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+    print("TOOLS:%s" % ",".join(t["name"] for t in tools["result"]["tools"]), flush=True)
+    called = ask({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "list_agents", "arguments": {}}})
+    answer = json.loads(called["result"]["content"][0]["text"])
+    print("CAN:%s" % ",".join(a["agent"] for a in answer["canStart"]), flush=True)
+    print("CANNOT:%s" % ",".join(a["agent"] for a in answer["cannotStart"]), flush=True)
+    codex = [a["why"] for a in answer["cannotStart"] if a["agent"] == "codex"]
+    print("CODEX:%s" % codex[0][:50], flush=True)
+    bridge.stdin.close()
+    bridge.wait()
+print("FAKE-CLAUDE-DONE", flush=True)
+sys.stdin.readline()
+"#;
+
+#[test]
+fn an_agent_launched_with_w_gets_x8ais_tools_once_allowed() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().canonicalize().unwrap();
+    let proj = home.join("proj");
+    fs::create_dir(&proj).unwrap();
+    fs::write(proj.join("README.md"), "hello\n").unwrap();
+    git(&proj, &["init", "-q"]);
+    git(&proj, &["add", "."]);
+    git(&proj, &["commit", "-qm", "first"]);
+
+    let bin = home.join("bin");
+    fs::create_dir(&bin).unwrap();
+    script(
+        &bin.join("claude"),
+        &format!("#!{}\n{AGENT}", python().display()),
+    );
+    // A short folder for the MCP sockets: the temporary home is too long for
+    // a socket's path.
+    let sockets = tempfile::Builder::new()
+        .prefix("x8")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let mut x8ai = X8ai::start_with(
+        &home,
+        &["proj"],
+        &[
+            (
+                "PATH",
+                format!("{}:/usr/bin:/bin:/usr/sbin:/sbin", bin.display()),
+            ),
+            ("GIT_CONFIG_GLOBAL", "/dev/null".to_owned()),
+            (
+                "X8AI_TEST_SECRETS",
+                home.join("secrets.json").display().to_string(),
+            ),
+            (
+                "X8AI_TEST_MCP_SOCKETS",
+                sockets.path().join("s").display().to_string(),
+            ),
+        ],
+    );
+    x8ai.wait_for_space("proj  Untrusted");
+
+    // w on Claude Code: its next session gets x8ai's own server.
+    x8ai.keys(&format!("{CTRL_G}a"));
+    x8ai.wait_for("w workers");
+    x8ai.keys("gw");
+    x8ai.wait_for("Claude Code's next session can start agents allowed here");
+    x8ai.wait_for("→ workers");
+
+    // Asked about once, with the agent.
+    x8ai.keys("\r");
+    x8ai.wait_until("trust asked", |s| {
+        s.contains("Trust “proj”?") && s.contains("y trust")
+    });
+    x8ai.keys("y");
+    let screen = x8ai.wait_until("the approval", |s| s.contains("y allow"));
+    assert!(screen.contains("x8ai (built in)"), "{screen}");
+    x8ai.keys("y");
+
+    // Its tools, through the bridge: Claude Code itself may be started here,
+    // the others are not installed.
+    let screen = x8ai.wait_for("FAKE-CLAUDE-DONE");
+    assert!(screen.contains("SERVERS:x8ai"), "{screen}");
+    assert!(screen.contains("HELLO:x8ai"), "{screen}");
+    assert!(screen.contains("TOOLS:list_agents"), "{screen}");
+    assert!(screen.contains("CAN:claude-code"), "{screen}");
+    assert!(screen.contains("CANNOT:"), "{screen}");
+    assert!(screen.contains("codex"), "{screen}");
+    assert!(screen.contains("CODEX:"), "{screen}");
+    assert!(
+        fs::read_to_string(home.join(".x8ai-data/mcp-approvals.json"))
+            .unwrap()
+            .contains("x8ai--workers"),
+        "the approval is recorded"
+    );
+
+    // w again: the next session gets no such server, and nothing is asked.
+    x8ai.keys(&format!("{CTRL_G}a"));
+    x8ai.wait_for("w workers");
+    x8ai.keys("gw");
+    x8ai.wait_for("Claude Code's next session starts no agents.");
+    x8ai.keys("\r");
+    x8ai.wait_for("SERVERS:none");
+
+    x8ai.keys(&format!("{CTRL_G}q"));
+    x8ai.wait_until("quit asked", |s| s.contains("y quit"));
+    x8ai.keys("y");
+    assert_eq!(x8ai.wait_for_exit().code, 0);
+    assert!(!sockets.path().join("s").exists());
+}

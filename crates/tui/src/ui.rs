@@ -1017,6 +1017,8 @@ fn space_keys(app: &App, view: &SpaceView) -> Line<'static> {
                 text(" MCP  "),
                 key("l"),
                 text(" skills  "),
+                key("w"),
+                text(" workers  "),
                 key("t"),
                 text(" trust  "),
                 key("r"),

@@ -24,7 +24,7 @@ NNNN), **Context**, **Decision**, **Consequences**, and **Alternatives considere
 | [0014](0014-secret-storage.md) | Provider credentials in the macOS Keychain, native only | Accepted |
 | [0015](0015-environment-precedence.md) | Environment precedence, and what an approval covers | Accepted |
 | [0016](0016-provider-and-model-configuration.md) | Providers as data, agents configured by adapters | Accepted |
-| [0017](0017-platform-managed-mcp.md) | MCP servers managed by the app, owned by agent sessions | Accepted |
+| [0017](0017-platform-managed-mcp.md) | MCP servers managed by the app, owned by agent sessions | Accepted, amended by 0026 |
 | [0018](0018-catalog-is-discovery-not-execution.md) | The catalog is discovery and orchestration, not execution | Accepted |
 | [0019](0019-add-ons.md) | Add-ons: tools for one space's terminals, installed when the user adds them | Accepted, amended |
 | [0020](0020-terminal-version.md) | `x8ai`: the workspace in the terminal, installed with Homebrew | Accepted |
@@ -33,3 +33,4 @@ NNNN), **Context**, **Decision**, **Consequences**, and **Alternatives considere
 | [0023](0023-models-mcp-skills-and-add-ons-in-x8ai.md) | Models, MCP, skills, the catalog and add-ons in `x8ai` | Accepted, amended |
 | [0024](0024-x8ai-in-the-background.md) | `x8ai` in the background: closing the terminal stops nothing | Accepted, amended |
 | [0025](0025-the-apps-look-in-x8ai.md) | The app's look in `x8ai` | Accepted |
+| [0026](0026-an-agent-starts-agents-in-panes.md) | An agent starts agents in panes, through a built-in MCP server in `x8ai` | Accepted |

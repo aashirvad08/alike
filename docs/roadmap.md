@@ -31,6 +31,7 @@ the phases. Each step is pushed and released before the next starts.
 | T4 | Models, MCP, skills, the catalog and add-ons | **Complete** |
 | T5 | A background process: spaces outlive the window, and `x8ai` reattaches | **Complete** |
 | T6 | The app's look: its palette, greeting, bars, panels and dialogs | **Complete** |
+| T7 | An orchestrator: an agent starts agents, each in a pane | In progress: steps 1–2 |
 
 ---
 
@@ -527,3 +528,34 @@ on attach and given back on leaving.
 - Shells in panes show the app's terminal colors.
 - Tests: the palette and the greeting's shape (unit), and every end-to-end
   test against the new screens.
+
+## Terminal step T7 — an orchestrator
+
+**Objective.** An agent hands parts of a task to other agents, and the user
+watches each one work in a pane of its own (ADR 0026).
+
+**Major components.** A built-in MCP server, `x8ai`, answered by the background
+`x8ai` on the session's own socket (`crates/mcp`); its tools, answered by the
+app's loop (`crates/tui`); a first prompt for each agent (`crates/agents`
+adapters); workers placed beside the orchestrator (`layout.rs`); `w` in the
+Agents panel and the approval that lists it.
+
+**Steps.** Each pushed and approved before the next:
+1. ADR 0026.
+2. The built-in server with `list_agents` only, the `w` choice and its
+   approval.
+3. `spawn_agent`: first prompts, panes and its rules.
+4. `wait_for_agents`, `read_agent`, `agent_changes` and `stop_agent`.
+
+**Acceptance criteria.**
+- Only a session launched with "starts workers", and approved with it, gets
+  the tools; only its agent can reach them; workers never get them.
+- A worker starts only as Enter on its agent's row would, in a trusted Git
+  folder, already allowed there; anything else is refused with the reason, and
+  no question box opens.
+- Workers appear in a column beside the orchestrator, then in a "workers"
+  tab; focus never moves to them.
+- The orchestrator reads, waits for, reviews and stops only its own workers;
+  it cannot type into them or remove their worktrees.
+- End-to-end tests of the real binary with stand-in agents: the tools through
+  the bridge, a worker's pane and its first prompt, the limits and refusals.
