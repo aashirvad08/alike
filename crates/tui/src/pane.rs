@@ -64,6 +64,8 @@ pub struct Pane {
     /// Hung up from outside (an agent stopped): its session reports no more
     /// events, so its exit is looked for instead.
     stopping: bool,
+    /// When its program last printed something, or the pane was made.
+    last_output: Instant,
 }
 
 impl Pane {
@@ -105,12 +107,14 @@ impl Pane {
             exit: None,
             anchor: None,
             stopping: false,
+            last_output: Instant::now(),
         }
     }
 
     /// The program's output: parsed into the screen, and acknowledged, so the
     /// session keeps reading (flow control, ADR 0006).
     pub fn feed(&mut self, bytes: &[u8]) {
+        self.last_output = Instant::now();
         self.parser.advance(&mut self.term, bytes);
         self.answer();
         self.session
@@ -287,6 +291,49 @@ impl Pane {
     pub fn clear_selection(&mut self) {
         self.anchor = None;
         self.term.selection = None;
+    }
+
+    /// How long its program has printed nothing (since the pane was made, if
+    /// it never has).
+    pub fn quiet_for(&self) -> std::time::Duration {
+        self.last_output.elapsed()
+    }
+
+    /// The last `count` lines of its scrollback and screen, as text: lines the
+    /// program wrapped joined again, trailing blanks and blank lines below the
+    /// last one dropped, never a control character.
+    pub fn text_tail(&self, count: usize) -> String {
+        let grid = self.term.grid();
+        let columns = grid.columns();
+        let mut lines: Vec<String> = Vec::new();
+        let mut current = String::new();
+        for line in grid.topmost_line().0..=grid.bottommost_line().0 {
+            let row = &grid[Line(line)];
+            for column in 0..columns {
+                let cell = &row[Column(column)];
+                if cell
+                    .flags
+                    .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+                {
+                    continue;
+                }
+                current.push(cell.c);
+                current.extend(cell.zerowidth().unwrap_or_default());
+            }
+            if !row[Column(columns - 1)].flags.contains(Flags::WRAPLINE) {
+                let text: String = current.chars().filter(|c| !c.is_control()).collect();
+                lines.push(text.trim_end().to_owned());
+                current.clear();
+            }
+        }
+        if !current.is_empty() {
+            lines.push(current.chars().filter(|c| !c.is_control()).collect());
+        }
+        while lines.last().is_some_and(String::is_empty) {
+            lines.pop();
+        }
+        let start = lines.len().saturating_sub(count);
+        lines[start..].join("\n")
     }
 
     /// Lines scrolled back from the bottom.
@@ -506,6 +553,29 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[test]
+    fn its_text_is_the_programs_lines_with_scrollback() {
+        // 40 columns, 6 rows: ten lines scroll, and a long one wraps.
+        let long = "x".repeat(50);
+        let (pane, _) = run(
+            &format!(
+                "for i in 1 2 3 4 5 6 7 8 9 10; do echo line-$i; done; echo {long}; printf 'wide: 日本\\n'"
+            ),
+            "wide",
+        );
+        let text = pane.text_tail(100);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines[0], "line-1", "{text}");
+        assert!(lines.contains(&"line-10"), "{text}");
+        assert!(
+            lines.contains(&long.as_str()),
+            "the wrapped line is whole: {text}"
+        );
+        assert_eq!(*lines.last().unwrap(), "wide: 日本", "{text}");
+        assert_eq!(pane.text_tail(2), format!("{long}\nwide: 日本"));
+        assert!(pane.quiet_for() < Duration::from_secs(10));
+    }
 
     /// A pane running `script` in `sh`, fed until `done` shows, drawn.
     fn run(script: &str, done: &str) -> (Pane, Buffer) {

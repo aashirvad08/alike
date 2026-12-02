@@ -15,7 +15,9 @@ use super::agent_panel::Run;
 use crate::agents::{Isolated, Key};
 use crate::layout::Axis;
 use crate::pane::PaneId;
-use crate::workers::{Call, MAX_LABEL, MAX_RUNNING, MAX_STARTED, Worker};
+use crate::workers::{
+    Call, MAX_DIFF, MAX_LABEL, MAX_LINES, MAX_RUNNING, MAX_STARTED, Worker, quiet,
+};
 
 impl App {
     /// Answers a tool call of a session's agent.
@@ -24,6 +26,13 @@ impl App {
             _ if !call.arguments.is_object() => Err("the arguments must be an object".to_owned()),
             "list_agents" => self.list_agents(call.session),
             "spawn_agent" => self.spawn_agent(call.session, &call.arguments),
+            "read_agent" => self.read_agent(call.session, &call.arguments),
+            "agent_changes" => self.agent_changes(call.session, &call.arguments),
+            "stop_agent" => self.stop_agent(call.session, &call.arguments),
+            // For wait_for_agents, which waits outside the loop.
+            "worker_states" => {
+                Ok(serde_json::to_string(&self.workers_of(call.session)).expect("serializable"))
+            }
             other => Err(format!("unknown tool: {other}")),
         };
         let _ = call.reply.send(answer);
@@ -48,9 +57,20 @@ impl App {
                 Some(why) => cannot.push(json!({ "agent": agent, "name": name, "why": why })),
             }
         }
-        let workers: Vec<Value> = self
-            .crews
-            .get(&session)
+        let answer = json!({
+            "canStart": can,
+            "cannotStart": cannot,
+            "workers": self.workers_of(session),
+            "maxRunning": MAX_RUNNING,
+        });
+        Ok(serde_json::to_string_pretty(&answer).expect("serializable"))
+    }
+
+    /// Session `orchestrator`'s workers: each one's number, agent, label,
+    /// state and branch.
+    fn workers_of(&self, orchestrator: AgentSessionId) -> Vec<Value> {
+        self.crews
+            .get(&orchestrator)
             .map(|crew| crew.workers.as_slice())
             .unwrap_or_default()
             .iter()
@@ -60,18 +80,150 @@ impl App {
                     "worker": worker.number,
                     "agent": worker.agent,
                     "label": worker.label,
-                    "state": record.as_ref().map_or_else(|| "removed".to_owned(), state),
+                    "state": record.as_ref().map_or_else(|| "removed".to_owned(), |r| self.state(r)),
                     "branch": record.and_then(|r| r.worktree).map(|w| w.branch),
                 })
             })
+            .collect()
+    }
+
+    /// A worker's state, in a word or a few: a running one is `working` while
+    /// its screen changes, and `waiting` once it has been still for a while.
+    fn state(&self, session: &AgentSession) -> String {
+        match &session.state {
+            SessionState::Running => match self.agent_slot(session.id) {
+                Some(slot) if slot.pane.quiet_for() >= quiet() => "waiting".to_owned(),
+                Some(_) => "working".to_owned(),
+                None => "running".to_owned(),
+            },
+            SessionState::NotRunning => "not running".to_owned(),
+            SessionState::Exited(exit) => match (exit.code, &exit.signal) {
+                (_, Some(signal)) => format!("ended by {signal}"),
+                (code, None) => format!("exited with code {code}"),
+            },
+            SessionState::Failed(reason) => format!("failed: {reason}"),
+        }
+    }
+
+    /// The pane running session `id`'s agent, in whichever space it is.
+    fn agent_slot(&self, id: AgentSessionId) -> Option<&crate::space::Slot> {
+        self.views
+            .iter()
+            .find_map(|v| v.agent_pane(id).and_then(|pane| v.slot(pane)))
+    }
+
+    /// Session `orchestrator`'s worker named by the `worker` argument.
+    fn worker(
+        &self,
+        orchestrator: AgentSessionId,
+        arguments: &Value,
+    ) -> Result<AgentSession, String> {
+        let number = arguments
+            .get("worker")
+            .and_then(Value::as_u64)
+            .ok_or("worker: a worker's number, as spawn_agent returned it")?;
+        let worker = self
+            .crews
+            .get(&orchestrator)
+            .and_then(|crew| crew.workers.iter().find(|w| w.number as u64 == number))
+            .ok_or_else(|| format!("you have no worker {number}"))?;
+        self.agents
+            .runtime
+            .get(worker.session)
+            .ok_or_else(|| format!("worker {number}'s session was removed"))
+    }
+
+    /// The last lines of a worker's screen and scrollback.
+    fn read_agent(
+        &mut self,
+        orchestrator: AgentSessionId,
+        arguments: &Value,
+    ) -> Result<String, String> {
+        let session = self.worker(orchestrator, arguments)?;
+        let lines = match arguments.get("lines") {
+            None => 60,
+            Some(value) => value
+                .as_u64()
+                .ok_or("lines: a whole number")?
+                .min(MAX_LINES),
+        };
+        let slot = self
+            .agent_slot(session.id)
+            .ok_or("its pane was closed, so there is no screen to read")?;
+        Ok(slot
+            .pane
+            .text_tail(usize::try_from(lines).unwrap_or(usize::MAX)))
+    }
+
+    /// What a worker changed in its worktree, as `c` in the Agents panel
+    /// shows it, as plain text.
+    fn agent_changes(
+        &mut self,
+        orchestrator: AgentSessionId,
+        arguments: &Value,
+    ) -> Result<String, String> {
+        let session = self.worker(orchestrator, arguments)?;
+        let changes = self.agents.changes(&session)?;
+        let mut text = format!(
+            "Branch: {}\nCommits: {}\nUncommitted changes: {}\n",
+            changes.branch.as_deref().unwrap_or("(none)"),
+            changes.commits,
+            if changes.uncommitted { "yes" } else { "no" },
+        );
+        if changes.files.is_empty() {
+            text.push_str("No files changed.\n");
+        } else {
+            text.push_str("Files:\n");
+            for file in &changes.files {
+                let status = format!("{:?}", file.status).to_lowercase();
+                match &file.from {
+                    Some(from) => text.push_str(&format!("  {status} {from} -> {}\n", file.path)),
+                    None => text.push_str(&format!("  {status} {}\n", file.path)),
+                }
+            }
+        }
+        // No escape sequence reaches the agent: only newlines and tabs.
+        let diff: String = changes
+            .diff
+            .chars()
+            .filter(|&c| !c.is_control() || c == '\n' || c == '\t')
             .collect();
-        let answer = json!({
-            "canStart": can,
-            "cannotStart": cannot,
-            "workers": workers,
-            "maxRunning": MAX_RUNNING,
-        });
-        Ok(serde_json::to_string_pretty(&answer).expect("serializable"))
+        let mut cut = diff.len().min(MAX_DIFF);
+        while !diff.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        text.push_str("\nDiff:\n");
+        text.push_str(&diff[..cut]);
+        if cut < diff.len() || changes.truncated {
+            text.push_str(&format!(
+                "\n[The diff is cut at {} KB; the whole of it is on the branch.]",
+                MAX_DIFF / 1024
+            ));
+        }
+        Ok(text)
+    }
+
+    /// Stops a worker's agent, as `s` in the Agents panel does: its session
+    /// and worktree stay.
+    fn stop_agent(
+        &mut self,
+        orchestrator: AgentSessionId,
+        arguments: &Value,
+    ) -> Result<String, String> {
+        let session = self.worker(orchestrator, arguments)?;
+        if session.state != SessionState::Running {
+            return Err(format!("it is not running: {}", self.state(&session)));
+        }
+        self.agents
+            .runtime
+            .stop(&self.sessions, session.id)
+            .map_err(|e| e.to_string())?;
+        let id = session.id;
+        self.mark_stopping(
+            |kind| matches!(kind, crate::space::Kind::Agent(agent, _) if *agent == id),
+        );
+        self.refresh_panel();
+        Ok("Stopping it. Its session, worktree and branch stay.".to_owned())
     }
 
     /// Starts a worker for session `orchestrator`'s agent: `agent` on `task`,
@@ -322,18 +474,5 @@ impl App {
             ));
         }
         None
-    }
-}
-
-/// A worker's state, in a few words.
-fn state(session: &AgentSession) -> String {
-    match &session.state {
-        SessionState::Running => "running".to_owned(),
-        SessionState::NotRunning => "not running".to_owned(),
-        SessionState::Exited(exit) => match (exit.code, &exit.signal) {
-            (_, Some(signal)) => format!("ended by {signal}"),
-            (code, None) => format!("exited with code {code}"),
-        },
-        SessionState::Failed(reason) => format!("failed: {reason}"),
     }
 }

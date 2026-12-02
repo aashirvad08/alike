@@ -33,6 +33,8 @@ and it doesn't favor any vendor.
   agent session works in a Git worktree of its own, on its own branch.
 - **Run several agents at once** and review what each one changed, commit by
   commit and file by file, before you merge anything.
+- **Let an agent start agents.** With **w**, an agent can hand parts of a task
+  to other agents, each in a pane beside it that you watch.
 - **Choose the model.** Save an API key once for Anthropic, OpenAI, Google or
   OpenRouter, or use local models with Ollama, and pick a model for each launch.
 - **Give agents tools with MCP servers.** Add a server once and attach it to the
@@ -266,6 +268,25 @@ there.
 **Ctrl-g q** (or `/quit`) quits: it ends every shell and agent, and asks first
 while something is running. `x8ai --stop` does the same from outside. x8ai also
 ends by itself when nothing is open, and when you log out.
+
+### 10. Let an agent start agents (optional)
+
+In the Agents panel, press **w** on Claude Code or OpenCode, then **Enter**. Its
+session can start other agents, its workers, each in a pane beside it. The
+approval says so, once per folder. Then ask it, for example, "split this into
+three parts and give each to an agent".
+
+- Each worker is an ordinary session, in a worktree of its own on its own
+  branch, started exactly as **Enter** on its row would start it. It has to be
+  allowed in the folder already (launch it once yourself); x8ai asks nothing
+  while the agent works, and refuses what isn't allowed.
+- Workers open to the right of the agent, one below the other, and your keys
+  stay where they are. Click a worker to type in it; review its branch with
+  **c**, as for any session.
+- The agent can wait for its workers, read their screens, see what they
+  changed and stop them. It can't type into them or remove them.
+- It works in a Git repository. Claude Code and Codex can be workers; OpenCode
+  can't yet, as it has no documented way to take a first prompt.
 
 ---
 

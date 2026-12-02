@@ -273,9 +273,12 @@ prepared servers, and every launch must match one of them.
 `x8ai` can give a session one more server, its own, so that its agent can start
 other agents in panes beside it (ADR 0026, roadmap step T7). Built so far:
 `list_agents`, which says which agents it may start in the folder, why each
-other one can't be started yet, and the workers it started; and
-`spawn_agent`, which starts one on a task (docs/multi-agent.md, "Workers"). The
-tools that watch and stop workers come next.
+other one can't be started yet, and the workers it started; `spawn_agent`,
+which starts one on a task (docs/multi-agent.md, "Workers"); and
+`wait_for_agents`, `read_agent`, `agent_changes` and `stop_agent`, which watch
+and stop its workers. `wait_for_agents` waits on the connection's own thread,
+asking `x8ai`'s loop for the workers' states twice a second, so the loop never
+waits.
 
 - **Turned on per launch:** `w` on an agent's row in the Agents panel, shown
   with the other choices (`→ workers`). Only agents whose adapter takes MCP
@@ -436,7 +439,9 @@ supplies a command, a path, a socket or a value.
   `list_agents` through the bridge; without `w`, no such server. An
   orchestrator starts two workers, each on its task, in one column beside it,
   keeps the keys, and is refused a task that begins with `-` and an agent
-  that isn't installed; workers get no such server.
+  that isn't installed; workers get no such server. An orchestrator waits for
+  its worker until its screen is still, reads it, sees the file it made on its
+  branch, is refused a worker it does not have, and stops it.
 - `crates/agents/tests/mcp.rs`:
   - Claude Code's `--mcp-config`;
   - model and MCP together;

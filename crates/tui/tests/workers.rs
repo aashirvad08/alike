@@ -47,6 +47,8 @@ const AGENT: &str = r#"
 import json, os, subprocess, sys
 args = sys.argv[1:]
 if args and not args[0].startswith("-"):
+    with open("parser.txt", "w") as made:
+        made.write("parse\n")
     print("WORKER-TASK:%s" % args[0], flush=True)
     print("WORKER-MCP:%s" % ("--mcp-config" in args), flush=True)
     sys.stdin.readline()
@@ -73,10 +75,33 @@ if "x8ai" in servers:
     print("CANNOT:%s" % ",".join(a["agent"] for a in answer["cannotStart"]), flush=True)
     codex = [a["why"] for a in answer["cannotStart"] if a["agent"] == "codex"]
     print("CODEX:%s" % codex[0][:50], flush=True)
-    if os.environ.get("FAKE_SPAWN"):
-        def call(id, name, arguments):
-            result = ask({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name, "arguments": arguments}})["result"]
-            return result["isError"], result["content"][0]["text"]
+    mode = os.environ.get("FAKE_SPAWN")
+    def call(id, name, arguments):
+        result = ask({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name, "arguments": arguments}})["result"]
+        return result["isError"], result["content"][0]["text"]
+    if mode == "watch":
+        import time
+        failed, text = call(4, "spawn_agent", {"agent": "claude-code", "task": "Write parser"})
+        print("SPAWNED:%s" % json.loads(text)["worker"], flush=True)
+        failed, text = call(5, "wait_for_agents", {"seconds": 20})
+        answer = json.loads(text)
+        print("WAITED:%s:%s" % (answer["timedOut"], ",".join("%d=%s" % (w["worker"], w["state"]) for w in answer["workers"])), flush=True)
+        failed, text = call(6, "read_agent", {"worker": 1})
+        print("READ:%s" % ("WORKER-TASK:Write parser" in text), flush=True)
+        failed, text = call(7, "agent_changes", {"worker": 1})
+        print("CHANGES:%s" % ("parser.txt" in text and "Branch: agent/claude-code/" in text), flush=True)
+        failed, text = call(8, "read_agent", {"worker": 9})
+        print("NO-WORKER:%s" % failed, flush=True)
+        failed, text = call(9, "stop_agent", {"worker": 1})
+        print("STOPPED:%s" % (not failed), flush=True)
+        for _ in range(40):
+            _, text = call(10, "list_agents", {})
+            state = json.loads(text)["workers"][0]["state"]
+            if state.split()[0] in ("ended", "exited"):
+                break
+            time.sleep(0.25)
+        print("AFTER:%s" % state.split()[0], flush=True)
+    if mode == "1":
         failed, _ = call(4, "spawn_agent", {"agent": "claude-code", "task": "-x not a task"})
         print("DASH-REFUSED:%s" % failed, flush=True)
         failed, _ = call(5, "spawn_agent", {"agent": "codex", "task": "Write the tests"})
@@ -96,7 +121,8 @@ sys.stdin.readline()
 "#;
 
 /// `x8ai` in a Git repository `proj`, with the stand-in agent on `PATH`;
-/// `spawn` makes it start workers when it has the tools.
+/// `spawn` says what it does with the tools: nothing (`""`), start workers
+/// (`"1"`), or start one and watch it (`"watch"`).
 struct Trial {
     // Fields drop in this order: `x8ai` stops its server while the home
     // that holds its process id is still there, even when a test fails.
@@ -106,7 +132,7 @@ struct Trial {
     _temp: tempfile::TempDir,
 }
 
-fn trial(spawn: bool) -> Trial {
+fn trial(spawn: &str) -> Trial {
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path().canonicalize().unwrap();
     let proj = home.join("proj");
@@ -143,8 +169,10 @@ fn trial(spawn: bool) -> Trial {
             sockets.path().join("s").display().to_string(),
         ),
     ];
-    if spawn {
-        env.push(("FAKE_SPAWN", "1".to_owned()));
+    if !spawn.is_empty() {
+        env.push(("FAKE_SPAWN", spawn.to_owned()));
+        // A worker is waiting once its screen is still this long.
+        env.push(("X8AI_TEST_QUIET_MS", "1500".to_owned()));
     }
     let mut x8ai = X8ai::start_with(&home, &["proj"], &env);
     x8ai.wait_for_space("proj  Untrusted");
@@ -185,7 +213,7 @@ fn quit(mut trial: Trial) {
 
 #[test]
 fn an_agent_launched_with_w_gets_x8ais_tools_once_allowed() {
-    let mut trial = trial(false);
+    let mut trial = trial("");
     let (home, x8ai) = (trial.home.clone(), &mut trial.x8ai);
 
     // w on Claude Code: its next session gets x8ai's own server.
@@ -220,7 +248,7 @@ fn an_agent_launched_with_w_gets_x8ais_tools_once_allowed() {
 
 #[test]
 fn an_orchestrator_starts_workers_beside_it_each_on_its_task() {
-    let mut trial = trial(true);
+    let mut trial = trial("1");
     let x8ai = &mut trial.x8ai;
     launch_with_workers(x8ai);
     let screen = x8ai.wait_for("FAKE-CLAUDE-DONE");
@@ -233,7 +261,7 @@ fn an_orchestrator_starts_workers_beside_it_each_on_its_task() {
     // each started on its task.
     assert!(screen.contains("SPAWNED:1:claude-code"), "{screen}");
     assert!(screen.contains("SPAWNED:2"), "{screen}");
-    assert!(screen.contains("WORKERS:1=running,2=running"), "{screen}");
+    assert!(screen.contains("WORKERS:1=working,2=working"), "{screen}");
     let screen = x8ai.wait_until("both workers", |s| {
         s.contains("WORKER-TASK:Write parser") && s.contains("WORKER-TASK:Write docs")
     });
@@ -251,5 +279,28 @@ fn an_orchestrator_starts_workers_beside_it_each_on_its_task() {
     assert!(second_row > first_row, "{screen}");
     // The keys stay with the orchestrator: its tab is labelled by its pane.
     assert!(screen.contains("2 Claude Code"), "{screen}");
+    quit(trial);
+}
+
+#[test]
+fn an_orchestrator_waits_for_reads_reviews_and_stops_its_worker() {
+    let mut trial = trial("watch");
+    let x8ai = &mut trial.x8ai;
+    launch_with_workers(x8ai);
+    let screen = x8ai.wait_for("FAKE-CLAUDE-DONE");
+    // It waited until the worker's screen was still, then read it.
+    assert!(screen.contains("SPAWNED:1"), "{screen}");
+    assert!(screen.contains("WAITED:False:1=waiting"), "{screen}");
+    assert!(screen.contains("READ:True"), "{screen}");
+    // What it changed in its worktree, on its branch.
+    assert!(screen.contains("CHANGES:True"), "{screen}");
+    // Only its own workers.
+    assert!(screen.contains("NO-WORKER:True"), "{screen}");
+    // Stopped: its agent ends, its session stays.
+    assert!(screen.contains("STOPPED:True"), "{screen}");
+    assert!(
+        screen.contains("AFTER:ended") || screen.contains("AFTER:exited"),
+        "{screen}"
+    );
     quit(trial);
 }
