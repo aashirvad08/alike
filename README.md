@@ -254,7 +254,12 @@ it is an off switch, not a lock: the program's full path still runs it.
 
 Every space has an id, shown on the Welcome screen (`gymRL ws-k3f9qa`).
 `/share <space>` on the Welcome screen, or **s** in Add-ons, gives another space
-this one's add-ons.
+this one's add-ons. It also offers the agents' launch choices (model, MCP
+servers and skills chosen at launch, **w**), and copies of the MCP servers and
+skills that belong to this folder, a server's saved secrets with it. You tick
+what goes, x8ai says exactly what before **y**, and the copies are the other
+folder's own from then on. Trust and approvals never go: the other folder is
+asked about as usual.
 
 ### 9. Close the terminal; nothing stops
 
@@ -299,7 +304,7 @@ three parts and give each to an agent".
 | `/cd <folder>` | Open a folder as your space (a recent one by its name). |
 | `/new <name>` | A new, empty space in `~/Workspaces`. |
 | `/home` | The workspace with no folder open. |
-| `/share <space>` | Give the open space's add-ons to another space. |
+| `/share <space>` | Give another space the open one's add-ons, launch choices, and copies of its folder's MCP servers and skills. |
 | `/get [agent]` | Give that agent's session context from the space's other sessions. |
 | `/give [agent]` | Give another agent's session context from that one. |
 | `/name <your name>` | How the Welcome greets you. |

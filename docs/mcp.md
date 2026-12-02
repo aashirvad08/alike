@@ -60,6 +60,11 @@ configured.
   `github-2`), stable afterwards. Approvals, secrets and sessions refer to it, so
   a removed server's id is never given to another one: the file remembers the
   last 1,024 removed ids (`retired`).
+- **Copies:** in `x8ai`, `/share` can copy a server that belongs to one folder
+  to another (ADR 0027): a new server with an id of its own (`github-2`), the
+  same command, arguments or URL and variables, scoped to the other folder, and
+  the secrets saved for it copied to its own Keychain items. It is not approved
+  there until its first launch asks.
 - **transport**: one of:
   - `stdio`: a `command` and its `args`. The command is an absolute path or a
     program name looked up on the user's login `PATH`. The arguments are a list,
