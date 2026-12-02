@@ -32,7 +32,7 @@ the phases. Each step is pushed and released before the next starts.
 | T5 | A background process: spaces outlive the window, and `x8ai` reattaches | **Complete** |
 | T6 | The app's look: its palette, greeting, bars, panels and dialogs | **Complete** |
 | T7 | An orchestrator: an agent starts agents, each in a pane | Built (steps 1–4), not released |
-| T8 | Context between agents (`/get`, `/give`), and more to `/share` | Planned |
+| T8 | Context between agents (`/get`, `/give`), and more to `/share` | In progress: steps 1–2 |
 
 ---
 

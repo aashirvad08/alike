@@ -300,6 +300,8 @@ three parts and give each to an agent".
 | `/new <name>` | A new, empty space in `~/Workspaces`. |
 | `/home` | The workspace with no folder open. |
 | `/share <space>` | Give the open space's add-ons to another space. |
+| `/get [agent]` | Give that agent's session context from the space's other sessions. |
+| `/give [agent]` | Give another agent's session context from that one. |
 | `/name <your name>` | How the Welcome greets you. |
 | `/detach` | Leave x8ai running in the background. |
 | `/quit` | Quit x8ai, ending its shells and agents. So does Ctrl-c on an empty line. |
@@ -336,7 +338,7 @@ the panes)
 
 | Panel | Keys |
 | --- | --- |
-| Agents | On an agent: Enter launch, `m` model, `u` MCP servers, `l` skills for its next launch, `w` let it start agents in panes beside it (ADR 0026), `r` take its approval back. On a session: Enter show or run again, `c` changes, `o` shell in its worktree, `s` stop, `d` remove. Anywhere: `t` trust or stop trusting the folder. |
+| Agents | On an agent: Enter launch, `m` model, `u` MCP servers, `l` skills for its next launch, `w` let it start agents in panes beside it (ADR 0026), `r` take its approval back. On a session: Enter show or run again, `c` changes, `x` give it context from other sessions, `X` give its context to another, `o` shell in its worktree, `s` stop, `d` remove. Anywhere: `t` trust or stop trusting the folder. |
 | Models | `s` save a key, `a` add a model id, `d` delete, `r` look for local models, Enter use a model. |
 | MCP | `n` new, Enter change, space on or off, `s` save a secret, `l` for the next launch, `d` remove. |
 | Catalog | `/` filter, Enter use or open, `n` new skill, `e` change, `d` remove. |

@@ -96,6 +96,7 @@ pub enum Msg {
 }
 
 mod agent_panel;
+mod composer;
 mod panels;
 mod workers;
 
@@ -146,6 +147,8 @@ pub enum Ask {
     /// Remove a session and its worktree; with `true`, its uncommitted
     /// changes go too.
     Remove(AgentSessionId, bool),
+    /// Paste this context into that session's agent (ADR 0027).
+    SendContext(AgentSessionId, String),
     /// Delete a provider's key from the Keychain.
     RemoveKey(String),
     RemoveMcp(String),
@@ -222,6 +225,8 @@ pub struct App {
     catalog: Vec<x8ai_core::catalog::CatalogItem>,
     /// Agents whose panes were closed while they ran: still ending.
     ending: Vec<AgentSessionId>,
+    /// The context being composed (ADR 0027), between its boxes.
+    composer: Option<composer::Composer>,
     /// The workers each orchestrating agent started in this run (ADR 0026).
     crews: std::collections::HashMap<AgentSessionId, crate::workers::Crew>,
     spaces: Spaces,
@@ -275,6 +280,7 @@ impl App {
             drafts: std::collections::HashMap::new(),
             catalog: Vec::new(),
             ending: Vec::new(),
+            composer: None,
             crews: std::collections::HashMap::new(),
             spaces,
             sessions: Sessions::default(),
@@ -539,11 +545,8 @@ impl App {
             Command::Detach => self.detach = true,
             Command::Share("") => self.complain("Name the space to share with: /share <space>."),
             Command::Share(name) => self.share_with(name),
-            Command::AppOnly(word) => {
-                self.complain(format!(
-                    "{word} is not in x8ai's terminal version yet. Use the app for it for now."
-                ));
-            }
+            Command::Get(agent) => self.context_command(false, agent),
+            Command::Give(agent) => self.context_command(true, agent),
             Command::Unknown(word) => self.complain(format!(
                 "“{word}” is not a command here. Try /cd <folder>, /new <name>, /home or /quit."
             )),
@@ -1511,6 +1514,7 @@ impl App {
                 self.approve(&plan, agent, &servers, workers, then);
             }
             Ask::Remove(session, discard) => self.remove_session(session, discard),
+            Ask::SendContext(session, text) => self.send_context(session, &text),
             Ask::RemoveKey(provider) => {
                 match self.services.remove_key(&provider) {
                     Ok(()) => self.say("The key is deleted from your Keychain."),

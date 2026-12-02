@@ -106,7 +106,7 @@ impl App {
     }
 
     /// The pane running session `id`'s agent, in whichever space it is.
-    fn agent_slot(&self, id: AgentSessionId) -> Option<&crate::space::Slot> {
+    pub(super) fn agent_slot(&self, id: AgentSessionId) -> Option<&crate::space::Slot> {
         self.views
             .iter()
             .find_map(|v| v.agent_pane(id).and_then(|pane| v.slot(pane)))

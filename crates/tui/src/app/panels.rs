@@ -1228,6 +1228,7 @@ impl App {
                 self.services.mcp_set_secret(server, variable, value)?;
                 self.say(format!("{variable} is saved in your Keychain."));
             }
+            FormFor::ContextNote => self.context_note_written(form.value("Note"))?,
             FormFor::SkillAdd | FormFor::SkillEdit(_) => {
                 // What the form does not have stays as it was.
                 let editing = match &form.purpose {
@@ -1287,6 +1288,10 @@ impl App {
                     .map_or_else(|| server.clone(), |s| s.name);
                 self.dialog = Some(Dialog::Form(secret_form(&name, server, variable)));
             }
+            PickFor::ContextFrom | PickFor::ContextTo => {
+                self.context_sessions_chosen(&picker.purpose, &values);
+            }
+            PickFor::ContextParts => self.context_parts_chosen(&values),
             PickFor::Share => {
                 if let Some(to) = values.first() {
                     let to = to.clone();
