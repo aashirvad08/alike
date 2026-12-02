@@ -114,6 +114,15 @@ if "x8ai" in servers:
         _, text = call(8, "list_agents", {})
         workers = json.loads(text)["workers"]
         print("WORKERS:%s" % ",".join("%d=%s" % (w["worker"], w["state"]) for w in workers), flush=True)
+    if mode == "many":
+        started = []
+        for n in range(1, 8):
+            failed, text = call(10 + n, "spawn_agent", {"agent": "claude-code", "task": "Task %d" % n})
+            if failed:
+                print("LIMIT:%s" % ("the most at a time" in text), flush=True)
+            else:
+                started.append(str(json.loads(text)["worker"]))
+        print("STARTED:%s" % ",".join(started), flush=True)
     bridge.stdin.close()
     bridge.wait()
 print("FAKE-CLAUDE-DONE", flush=True)
@@ -122,7 +131,7 @@ sys.stdin.readline()
 
 /// `x8ai` in a Git repository `proj`, with the stand-in agent on `PATH`;
 /// `spawn` says what it does with the tools: nothing (`""`), start workers
-/// (`"1"`), or start one and watch it (`"watch"`).
+/// (`"1"`), start one and watch it (`"watch"`), or start seven (`"many"`).
 struct Trial {
     // Fields drop in this order: `x8ai` stops its server while the home
     // that holds its process id is still there, even when a test fails.
@@ -302,5 +311,39 @@ fn an_orchestrator_waits_for_reads_reviews_and_stops_its_worker() {
         screen.contains("AFTER:ended") || screen.contains("AFTER:exited"),
         "{screen}"
     );
+    quit(trial);
+}
+
+#[test]
+fn six_workers_run_at_most_and_those_with_no_room_beside_go_in_a_tab() {
+    let mut trial = trial("many");
+    let x8ai = &mut trial.x8ai;
+    launch_with_workers(x8ai);
+    let screen = x8ai.wait_for("FAKE-CLAUDE-DONE");
+
+    // Six running at a time: the seventh is refused, and told why.
+    assert!(screen.contains("STARTED:1,2,3,4,5,6"), "{screen}");
+    assert!(screen.contains("LIMIT:True"), "{screen}");
+
+    // Beside the orchestrator while a pane there fits: four in 30 rows.
+    let (first_col, first_row) = x8ai.find("1 · claude-code").unwrap();
+    let (fourth_col, fourth_row) = x8ai.find("4 · claude-code").unwrap();
+    assert!(first_row > 0, "{screen}");
+    assert_eq!(first_col, fourth_col, "{screen}");
+    assert!(fourth_row > first_row, "{screen}");
+    // The fifth in a tab of its own, behind: the keys stay where they were.
+    assert_eq!(
+        x8ai.find("3 5 · claude-code").map(|(_, row)| row),
+        Some(0),
+        "{screen}"
+    );
+    assert!(x8ai.find("6 · claude-code").is_none(), "{screen}");
+
+    // The sixth below the fifth, in that tab.
+    x8ai.keys(&format!("{CTRL_G}3"));
+    let screen = x8ai.wait_for("WORKER-TASK:Task 6");
+    let (_, fifth_row) = x8ai.find("─ 5 · claude-code").unwrap();
+    let (_, sixth_row) = x8ai.find("─ 6 · claude-code").unwrap();
+    assert!(sixth_row > fifth_row, "{screen}");
     quit(trial);
 }
