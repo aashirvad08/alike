@@ -1,6 +1,6 @@
 # 0017. MCP servers managed by the app, owned by agent sessions
 
-**Status:** Accepted (Phase 7)
+**Status:** Accepted (Phase 7). Amended by [0026](0026-an-agent-starts-agents-in-panes.md): `x8ai` answers one built-in server itself, which lets an agent start agents in panes.
 
 ## Context
 
