@@ -34,3 +34,4 @@ NNNN), **Context**, **Decision**, **Consequences**, and **Alternatives considere
 | [0024](0024-x8ai-in-the-background.md) | `x8ai` in the background: closing the terminal stops nothing | Accepted, amended |
 | [0025](0025-the-apps-look-in-x8ai.md) | The app's look in `x8ai` | Accepted |
 | [0026](0026-an-agent-starts-agents-in-panes.md) | An agent starts agents in panes, through a built-in MCP server in `x8ai` | Accepted |
+| [0027](0027-context-and-settings-between-agents-and-spaces-in-x8ai.md) | Context between agents, and settings between spaces, in `x8ai` | Accepted |
