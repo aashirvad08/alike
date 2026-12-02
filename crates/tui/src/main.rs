@@ -31,6 +31,7 @@ mod theme;
 mod ui;
 mod welcome;
 mod wire;
+mod workers;
 
 use std::process::ExitCode;
 

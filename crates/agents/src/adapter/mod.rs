@@ -117,8 +117,12 @@ pub struct AgentMcpServer {
 
 impl AgentMcpServer {
     /// The name the agent shows it under: prefixed, so it cannot collide with
-    /// servers in the agent's own configuration.
+    /// servers in the agent's own configuration. `x8ai`'s own server is
+    /// `x8ai`, which no other gets (ADR 0026).
     pub fn name(&self) -> String {
+        if self.id.as_str() == x8ai_core::mcp::WORKERS_SERVER {
+            return "x8ai".to_owned();
+        }
         format!("x8ai-{}", self.id)
     }
 }

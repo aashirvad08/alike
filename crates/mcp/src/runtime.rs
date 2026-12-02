@@ -22,6 +22,9 @@
 //!   was stopped, its terminal closed, its workspace closed or lost trust), and
 //!   when the app quits: every server's process group is killed and the sockets
 //!   are removed.
+//! - A run may also have `x8ai`'s own server (`BuiltIn`, ADR 0026), answered in
+//!   this process on a socket of its own, with the same checks: only the
+//!   session's agent, one connection at a time, ending with the run.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -41,9 +44,11 @@ use nix::unistd::Pid;
 use x8ai_core::id::IntegrationId;
 use x8ai_core::mcp::McpServerState;
 
-use crate::approvals::MaterialTransport;
+use crate::approvals::{Approvals, MaterialTransport};
+use crate::builtin::{self, Tools};
 use crate::environment::ServerEnvironment;
-use crate::session::{Authorized, Prepared};
+use crate::session::{Authorized, Denied, Prepared};
+use x8ai_workspace::TrustStore;
 
 /// Longest socket path the platforms accept, with room to spare.
 const MAX_SOCKET_PATH: usize = 100;
@@ -107,6 +112,51 @@ impl Launch {
     }
 }
 
+/// `x8ai`'s own server for a run, allowed in its folder. Only
+/// [`BuiltIn::authorize`] makes one.
+pub struct BuiltIn {
+    id: IntegrationId,
+    root: PathBuf,
+    /// Its name and version, as it introduces itself.
+    name: String,
+    version: String,
+    tools: Arc<dyn Tools>,
+}
+
+impl BuiltIn {
+    /// The server `id`, whose tools may do what they do in `version`, for a
+    /// run in `root`: only if the folder is trusted and the server is allowed
+    /// there as it is.
+    #[allow(clippy::too_many_arguments)]
+    pub fn authorize(
+        id: IntegrationId,
+        version: u32,
+        root: &Path,
+        trust: &TrustStore,
+        approvals: &Approvals,
+        name: &str,
+        server_version: &str,
+        tools: Arc<dyn Tools>,
+    ) -> Result<Self, Denied> {
+        if !trust.is_trusted(root) {
+            return Err(Denied::Untrusted(root.to_owned()));
+        }
+        if !approvals.is_built_in_approved(root, id.as_str(), version) {
+            return Err(Denied::NotApproved {
+                names: vec![format!("{name}'s own server")],
+                changed: false,
+            });
+        }
+        Ok(Self {
+            id,
+            root: root.to_owned(),
+            name: name.to_owned(),
+            version: server_version.to_owned(),
+            tools,
+        })
+    }
+}
+
 /// Where the agent reaches a server: the socket its bridge connects to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Endpoint {
@@ -140,7 +190,15 @@ struct Run {
     owner_known: Condvar,
     stopping: AtomicBool,
     slots: Vec<Arc<Slot>>,
+    built_in: Option<Arc<BuiltInSlot>>,
     limits: Limits,
+}
+
+struct BuiltInSlot {
+    built_in: BuiltIn,
+    socket: PathBuf,
+    /// The agent's connection, while it has one.
+    connection: Mutex<Option<UnixStream>>,
 }
 
 struct Slot {
@@ -195,6 +253,23 @@ impl McpRuntime {
         authorized: &Authorized<'_>,
         launches: Vec<Launch>,
     ) -> Result<Vec<Endpoint>, RuntimeError> {
+        self.start_with(session, authorized, launches, None)
+    }
+
+    /// As [`start`](Self::start), with `x8ai`'s own server too, if given: one
+    /// more socket, answered here, last of the endpoints.
+    pub fn start_with(
+        &self,
+        session: u32,
+        authorized: &Authorized<'_>,
+        launches: Vec<Launch>,
+        built_in: Option<BuiltIn>,
+    ) -> Result<Vec<Endpoint>, RuntimeError> {
+        if let Some(built_in) = &built_in
+            && built_in.root != authorized.root()
+        {
+            return Err(RuntimeError::NotAuthorized(built_in.name.clone()));
+        }
         for launch in &launches {
             let approved = authorized.servers.iter().any(|p| {
                 p.server.id == launch.id
@@ -246,6 +321,27 @@ impl McpRuntime {
                 }),
             }));
         }
+        let mut own = None;
+        if let Some(built_in) = built_in {
+            // As short as the others: a socket path has at most 104 bytes.
+            let socket = dir.join("x.sock");
+            if socket.as_os_str().len() > MAX_SOCKET_PATH {
+                remove_run_dir(&dir);
+                return Err(RuntimeError::PathTooLong(socket.display().to_string()));
+            }
+            let listener = UnixListener::bind(&socket).map_err(io(&socket))?;
+            std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))
+                .map_err(io(&socket))?;
+            listener.set_nonblocking(true).map_err(io(&socket))?;
+            own = Some((
+                listener,
+                Arc::new(BuiltInSlot {
+                    built_in,
+                    socket,
+                    connection: Mutex::new(None),
+                }),
+            ));
+        }
         let run = Arc::new(Run {
             token: self.last_token.fetch_add(1, Ordering::Relaxed) + 1,
             dir,
@@ -253,6 +349,7 @@ impl McpRuntime {
             owner_known: Condvar::new(),
             stopping: AtomicBool::new(false),
             slots,
+            built_in: own.as_ref().map(|(_, slot)| slot.clone()),
             limits: self.limits,
         });
         let endpoints = run
@@ -262,10 +359,26 @@ impl McpRuntime {
                 id: s.launch.id.clone(),
                 socket: s.socket.clone(),
             })
+            .chain(run.built_in.iter().map(|b| Endpoint {
+                id: b.built_in.id.clone(),
+                socket: b.socket.clone(),
+            }))
             .collect();
         for (listener, slot) in listeners.into_iter().zip(run.slots.clone()) {
-            let run = run.clone();
-            thread::spawn(move || accept_loop(&run, &slot, &listener));
+            let (run, handler) = (run.clone(), run.clone());
+            thread::spawn(move || {
+                accept_loop(&run, &listener, move |stream| {
+                    serve(&handler, &slot, stream)
+                });
+            });
+        }
+        if let Some((listener, slot)) = own {
+            let (run, handler) = (run.clone(), run.clone());
+            thread::spawn(move || {
+                accept_loop(&run, &listener, move |stream| {
+                    serve_built_in(&handler, &slot, stream);
+                });
+            });
         }
         lock(&self.runs).insert(session, run);
         Ok(endpoints)
@@ -396,6 +509,11 @@ impl Run {
                 let _ = connection.shutdown(Shutdown::Both);
             }
         }
+        if let Some(slot) = &self.built_in
+            && let Some(connection) = lock(&slot.connection).take()
+        {
+            let _ = connection.shutdown(Shutdown::Both);
+        }
         remove_run_dir(&self.dir);
     }
 
@@ -418,16 +536,53 @@ impl Run {
     }
 }
 
-fn accept_loop(run: &Arc<Run>, slot: &Arc<Slot>, listener: &UnixListener) {
+fn accept_loop(
+    run: &Run,
+    listener: &UnixListener,
+    handle: impl Fn(UnixStream) + Clone + Send + 'static,
+) {
     while !run.stopping.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok((stream, _)) => {
-                let (run, slot) = (run.clone(), slot.clone());
-                thread::spawn(move || serve(&run, &slot, stream));
+                let handle = handle.clone();
+                thread::spawn(move || handle(stream));
             }
             Err(_) => thread::sleep(POLL),
         }
     }
+}
+
+/// Whether `stream` comes from the run's agent, or a process it started, while
+/// the run goes on.
+fn from_agent(run: &Run, stream: &UnixStream) -> bool {
+    let peer = peer_pid(stream);
+    let owner = run.owner();
+    matches!((peer, owner), (Some(peer), Some(owner)) if is_descendant(peer, owner))
+        && !run.stopping.load(Ordering::SeqCst)
+}
+
+/// One connection from the agent to `x8ai`'s own server: checked, then
+/// answered here until the agent hangs up or the run ends.
+fn serve_built_in(run: &Run, slot: &BuiltInSlot, stream: UnixStream) {
+    if stream.set_nonblocking(false).is_err() || !from_agent(run, &stream) {
+        return;
+    }
+    {
+        // One at a time; a run that stops after this finds it and hangs up.
+        let mut connection = lock(&slot.connection);
+        if connection.is_some() || run.stopping.load(Ordering::SeqCst) {
+            return;
+        }
+        let Ok(kept) = stream.try_clone() else {
+            return;
+        };
+        *connection = Some(kept);
+    }
+    if let Ok(reader) = stream.try_clone() {
+        let own = &slot.built_in;
+        builtin::serve(reader, &stream, &own.name, &own.version, own.tools.as_ref());
+    }
+    *lock(&slot.connection) = None;
 }
 
 /// The lock on `slot` once no server runs there: one the agent has gone from is
@@ -462,10 +617,7 @@ fn serve(run: &Run, slot: &Arc<Slot>, stream: UnixStream) {
     if stream.set_nonblocking(false).is_err() {
         return;
     }
-    let peer = peer_pid(&stream);
-    let owner = run.owner();
-    let allowed = matches!((peer, owner), (Some(peer), Some(owner)) if is_descendant(peer, owner));
-    if !allowed || run.stopping.load(Ordering::SeqCst) {
+    if !from_agent(run, &stream) {
         // Not this session's agent: nothing starts, and the state stays as it was.
         return;
     }

@@ -91,10 +91,13 @@ pub enum Msg {
     FilesChanged(PathBuf),
     /// What looking for local models (Ollama) found.
     Local(x8ai_providers::ollama::Detection),
+    /// An agent called one of `x8ai`'s own tools (ADR 0026).
+    Tool(crate::workers::Call),
 }
 
 mod agent_panel;
 mod panels;
+mod workers;
 
 pub use panels::{Dialog, Draft};
 
@@ -137,9 +140,9 @@ pub enum Ask {
     Trust(PathBuf, Option<Then>),
     /// Stop trusting the folder: its approvals go, its agents stop.
     Untrust(PathBuf),
-    /// Allow this launch in its folder (the agent, if `true`), and these MCP
-    /// servers, then go on.
-    Approve(Box<LaunchPlan>, bool, Vec<x8ai_mcp::Prepared>, Then),
+    /// Allow this launch in its folder (the agent, if the first `true`), these
+    /// MCP servers, and `x8ai`'s own (if the second), then go on.
+    Approve(Box<LaunchPlan>, bool, Vec<x8ai_mcp::Prepared>, bool, Then),
     /// Remove a session and its worktree; with `true`, its uncommitted
     /// changes go too.
     Remove(AgentSessionId, bool),
@@ -1501,7 +1504,9 @@ impl App {
             Ask::ClosePane(id) => self.close(id),
             Ask::Trust(root, then) => self.trust(&root, then),
             Ask::Untrust(root) => self.untrust(&root),
-            Ask::Approve(plan, agent, servers, then) => self.approve(&plan, agent, &servers, then),
+            Ask::Approve(plan, agent, servers, workers, then) => {
+                self.approve(&plan, agent, &servers, workers, then);
+            }
             Ask::Remove(session, discard) => self.remove_session(session, discard),
             Ask::RemoveKey(provider) => {
                 match self.services.remove_key(&provider) {
@@ -1611,6 +1616,7 @@ impl App {
                     self.refresh_panel();
                 }
             }
+            Msg::Tool(call) => self.answer_tool(call),
             Msg::Local(detection) => {
                 self.services.set_local(detection);
                 self.say("Looked for local models.");
