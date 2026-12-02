@@ -36,7 +36,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo {
         name: "/share",
         usage: "/share <space>",
-        description: "give another space this one's add-ons",
+        description: "give another space this one's add-ons, launch choices, MCP servers, skills",
     },
     CommandInfo {
         name: "/get",

@@ -461,7 +461,7 @@ fn hints(app: &App, width: u16) -> Vec<Line<'static>> {
     let hints = [
         ("/cd", "open a space"),
         ("/new", "new space"),
-        ("/share", "share add-ons"),
+        ("/share", "share settings"),
         ("/home", "no folder"),
         ("esc", back.as_str()),
     ];

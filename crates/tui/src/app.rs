@@ -98,6 +98,7 @@ pub enum Msg {
 mod agent_panel;
 mod composer;
 mod panels;
+mod share;
 mod workers;
 
 pub use panels::{Dialog, Draft};
@@ -149,6 +150,12 @@ pub enum Ask {
     Remove(AgentSessionId, bool),
     /// Paste this context into that session's agent (ADR 0027).
     SendContext(AgentSessionId, String),
+    /// Give space `to` these of the open space's: `addons`, `launch`,
+    /// `mcp:<id>`, `skill:<id>`.
+    Share {
+        to: String,
+        items: Vec<String>,
+    },
     /// Delete a provider's key from the Keychain.
     RemoveKey(String),
     RemoveMcp(String),
@@ -1515,6 +1522,7 @@ impl App {
             }
             Ask::Remove(session, discard) => self.remove_session(session, discard),
             Ask::SendContext(session, text) => self.send_context(session, &text),
+            Ask::Share { to, items } => self.share(&to, &items),
             Ask::RemoveKey(provider) => {
                 match self.services.remove_key(&provider) {
                     Ok(()) => self.say("The key is deleted from your Keychain."),

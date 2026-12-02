@@ -1,7 +1,8 @@
 //! `x8ai` end to end, step 4: add-ons. One that is installed is added to the
 //! space at once; one that is not asks first, showing the exact install
 //! command (declined here: nothing is installed); Enter turns an added one
-//! off, as d does; and a space's add-ons are given to another with `/share`.
+//! off, as d does; and a space's add-ons are given to another with `/share`,
+//! after saying what goes.
 //! A program for the whole Mac is turned off in one space only: new shells
 //! there, and the editor, get a stand-in that says so. They are the app's own
 //! (spaces.json).
@@ -79,8 +80,13 @@ fn addons_are_added_removed_and_shared() {
     x8ai.keys(&format!("{CTRL_G}h"));
     x8ai.wait_for("Type a command");
     x8ai.keys("/share other\r");
-    let screen = x8ai.wait_until("shared", |s| s.contains("now has proj's add-ons: fzf."));
-    assert!(screen.contains("ws-"), "{screen}");
+    // What goes is ticked, then said, before y (ADR 0027).
+    x8ai.wait_for("What goes to “other”?");
+    x8ai.keys("\r");
+    let screen = x8ai.wait_until("the question", |s| s.contains("y give"));
+    assert!(screen.contains("Add-ons: fzf."), "{screen}");
+    x8ai.keys("y");
+    x8ai.wait_for("“other” now has its add-ons.");
 
     // Enter on an added one takes it out of this space; the other keeps it.
     // The panel is still open: a space keeps its sidebar.
