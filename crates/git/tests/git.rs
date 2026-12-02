@@ -323,6 +323,23 @@ fn gits_messages_are_read_in_any_language() {
     )
     .unwrap();
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    runnable(&script);
     let git = Git::new(script, &env);
     assert_eq!(git.repository(temp.path()).unwrap(), None);
+}
+
+/// Waits until `script` can be run. On Linux, a process another test thread
+/// forked while it was being written holds it open for writing until that
+/// process runs its own program, and running the script fails meanwhile
+/// ("Text file busy"). Once it ran, nothing can hold it open again.
+fn runnable(script: &Path) {
+    const TEXT_FILE_BUSY: i32 = 26;
+    for _ in 0..200 {
+        match Command::new(script).output() {
+            Err(error) if error.raw_os_error() == Some(TEXT_FILE_BUSY) => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            _ => return,
+        }
+    }
 }
