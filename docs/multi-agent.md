@@ -212,7 +212,8 @@ so through `x8ai`'s own MCP server (docs/mcp.md). Built in roadmap step T7.
 - **A worker is an ordinary session**, made exactly as Enter on its agent's row
   would make it: that row's model, MCP servers and skills, in a worktree of its
   own on a new branch from the commit the user has checked out. It is listed in
-  the Agents panel, reviewed with `c` and removed only by the user. It never
+  the Agents panel under its orchestrator, by number (ADR 0028), reviewed with
+  `c` and removed only by the user. It never
   gets `x8ai`'s own server, so workers do not start workers.
 - **Only what is allowed already:** a trusted Git repository, an agent that is
   installed and allowed in the folder with its launch choices, and its MCP
@@ -229,7 +230,9 @@ so through `x8ai`'s own MCP server (docs/mcp.md). Built in roadmap step T7.
 - **Where it goes:** the first worker splits the orchestrator's pane side by
   side, and each next one goes below the last worker still there, so they
   share one column. When that would leave a pane under 20 columns or 5 rows,
-  it goes to a new tab behind the others. The keys stay where they are.
+  it goes to a new tab behind the others, and the next below it there. With
+  `w` pressed twice, the first goes to that tab at once and the orchestrator
+  keeps its whole width (ADR 0028). The keys stay where they are.
 - **Limits:** 6 workers running at a time per orchestrator, 20 started while
   `x8ai` runs.
 - **Watching them:** `list_agents` and `wait_for_agents` give each worker's

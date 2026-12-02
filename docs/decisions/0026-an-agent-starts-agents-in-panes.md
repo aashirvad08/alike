@@ -1,7 +1,9 @@
 # 0026. An agent starts agents in panes
 
 **Status:** Accepted (2026-12-02). Amends [0017](0017-platform-managed-mcp.md)
-for `x8ai`: it answers one MCP server itself.
+for `x8ai`: it answers one MCP server itself. Amended by
+[0028](0028-workers-in-a-tab-of-their-own.md): workers can go in a tab of their
+own, and are listed under their agent.
 
 ## Context
 
