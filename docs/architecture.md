@@ -1,6 +1,6 @@
 # Architecture
 
-x8ai Workspace is a terminal-first development environment for macOS. It hosts
+alike is a terminal-first development environment for macOS. It hosts
 existing tools — shells, coding agents, model providers, MCP servers, Git — and
 orchestrates them. It does not implement an LLM, and it does not implement a coding
 agent. This document describes the architecture Phase 0 establishes and the shape
@@ -32,16 +32,16 @@ Status markers used below: **[built]** exists in the repository today;
 ```
 ┌──────────────────────────── macOS app process (Rust) ─────────────────────────────┐
 │                                                                                    │
-│  src-tauri (x8ai-desktop)            crates/* (Tauri-free)                          │
+│  src-tauri (alike-desktop)           crates/* (Tauri-free)                          │
 │  ┌──────────────────────────┐        ┌────────────────────────────────────────┐    │
-│  │ window, menu, IPC [built] │──────▶│ x8ai-core: contracts [built]           │    │
-│  │ capability grants [built] │       │ x8ai-pty: sessions   [built]           │    │
-│  │ sessions, workspace and   │       │ x8ai-workspace: scoped files [built]   │    │
-│  │ quit guard state  [built] │       │ x8ai-agents: agent runtime   [built]   │    │
-│  │                           │       │ x8ai-git: worktrees, changes [built]   │    │
-│  └────────────┬─────────────┘        │ x8ai-secrets, x8ai-providers [built]   │    │
-│               │                      │ x8ai-mcp: MCP servers        [built]   │    │
-│               │ IPC (commands,       │ x8ai-catalog, x8ai-skills    [built]   │    │
+│  │ window, menu, IPC [built] │──────▶│ alike-core: contracts [built]          │    │
+│  │ capability grants [built] │       │ alike-pty: sessions   [built]          │    │
+│  │ sessions, workspace and   │       │ alike-workspace: scoped files  [built] │    │
+│  │ quit guard state  [built] │       │ alike-agents: agent runtime    [built] │    │
+│  │                           │       │ alike-git: worktrees, changes  [built] │    │
+│  └────────────┬─────────────┘        │ alike-secrets, alike-providers [built] │    │
+│               │                      │ alike-mcp: MCP servers         [built] │    │
+│               │ IPC (commands,       │ alike-catalog, alike-skills    [built] │    │
 │               │ channels, events)    │ merge and review    [planned: Phase 9] │    │
 │               │                      └────────────────────────────────────────┘    │
 └───────────────┼────────────────────────────────────────────────────────────────────┘
@@ -57,19 +57,19 @@ Status markers used below: **[built]** exists in the repository today;
 
 | Path | What it is | Rule |
 | --- | --- | --- |
-| `crates/core/` | `x8ai-core`: IPC contracts and integration definitions | No Tauri, no I/O, no process management. Compiles and tests on any OS. |
-| `crates/pty/` | `x8ai-pty`: PTY sessions, the terminal and agent substrate | No Tauri. Owns every terminal process the app starts. |
-| `crates/workspace/` | `x8ai-workspace`: the chosen folder, and every file operation inside it; what is remembered about workspaces (recent, trust, agent approvals) | No Tauri. All access goes through a `cap-std` handle on the root (ADR 0009). |
-| `crates/agents/` | `x8ai-agents`: built-in agent definitions, login environment, discovery, agent sessions and worktree isolation, the agent runtime (docs/agent-runtime.md, docs/multi-agent.md) | No Tauri. Starts agents only on `x8ai-pty` sessions, only when authorized. |
-| `crates/git/` | `x8ai-git`: the user's `git` for repository facts, worktrees and changes (ADR 0013) | No Tauri. Explicit arguments, no shell, no hooks, no inherited `GIT_*`. |
-| `crates/secrets/` | `x8ai-secrets`: provider credentials in the macOS Keychain, and `SecretValue`, which cannot be printed or serialized (ADR 0014) | No Tauri. Nothing else reads or writes the Keychain. |
-| `crates/providers/` | `x8ai-providers`: built-in provider definitions, model lists, the non-secret `providers.json`, Ollama detection (docs/models.md, ADR 0016) | No Tauri, nothing about agents, no network beyond the loopback address. |
-| `crates/mcp/` | `x8ai-mcp`: the MCP server registry, approvals, environment policy, session-owned stdio servers and the bridge (docs/mcp.md, ADR 0017) | No Tauri. Never speaks MCP, never contacts a server, never uses a shell. |
-| `crates/skills/` | `x8ai-skills`: built-in and user skills (instructions for agent sessions), `skills.json`, which skills a session gets, and resolving a session's recorded skills (docs/catalog.md) | No Tauri. Text only: runs nothing, holds no secret. |
-| `crates/catalog/` | `x8ai-catalog`: catalog metadata and items assembled from what each owning system reports (docs/catalog.md, ADR 0018) | No Tauri, and only `x8ai-core` among the app's crates: no process, network, Keychain, trust or approval access (tested). |
-| `crates/addons/` | `x8ai-addons`: the built-in add-ons, what each needs and how it installs, and the zsh setup that turns them on in one space's terminals (ADR 0019) | No Tauri; only `x8ai-core` among the app's crates. Runs nothing: the desktop host runs a confirmed install, and starts terminals with the setup. |
-| `crates/tui/` | `x8ai`: the terminal host, the `x8ai` command (ADR 0020). The Welcome screen and spaces with tabs of split panes, the file list and the user's editor (ADR 0021), agents through `x8ai-agents` with the app's stores (ADR 0022), and models, MCP servers, skills, the catalog and add-ons through their crates, the app's stores and Keychain items (ADR 0023), drawn with ratatui. All of it runs in a background `x8ai` that outlives the terminal; `x8ai` in a terminal attaches to it over a private socket (ADR 0024); each pane is an `x8ai-pty` session parsed by `alacritty_terminal` | No Tauri, no webview. Thin like `src-tauri`: wiring, keys and drawing; rules both hosts need live in the crates. Shares the app's data folder and stores. |
-| `src-tauri/` | `x8ai-desktop`: the Tauri host | The only crate that depends on Tauri. Thin: wiring, commands, state. |
+| `crates/core/` | `alike-core`: IPC contracts and integration definitions | No Tauri, no I/O, no process management. Compiles and tests on any OS. |
+| `crates/pty/` | `alike-pty`: PTY sessions, the terminal and agent substrate | No Tauri. Owns every terminal process the app starts. |
+| `crates/workspace/` | `alike-workspace`: the chosen folder, and every file operation inside it; what is remembered about workspaces (recent, trust, agent approvals) | No Tauri. All access goes through a `cap-std` handle on the root (ADR 0009). |
+| `crates/agents/` | `alike-agents`: built-in agent definitions, login environment, discovery, agent sessions and worktree isolation, the agent runtime (docs/agent-runtime.md, docs/multi-agent.md) | No Tauri. Starts agents only on `alike-pty` sessions, only when authorized. |
+| `crates/git/` | `alike-git`: the user's `git` for repository facts, worktrees and changes (ADR 0013) | No Tauri. Explicit arguments, no shell, no hooks, no inherited `GIT_*`. |
+| `crates/secrets/` | `alike-secrets`: provider credentials in the macOS Keychain, and `SecretValue`, which cannot be printed or serialized (ADR 0014) | No Tauri. Nothing else reads or writes the Keychain. |
+| `crates/providers/` | `alike-providers`: built-in provider definitions, model lists, the non-secret `providers.json`, Ollama detection (docs/models.md, ADR 0016) | No Tauri, nothing about agents, no network beyond the loopback address. |
+| `crates/mcp/` | `alike-mcp`: the MCP server registry, approvals, environment policy, session-owned stdio servers and the bridge (docs/mcp.md, ADR 0017) | No Tauri. Never speaks MCP, never contacts a server, never uses a shell. |
+| `crates/skills/` | `alike-skills`: built-in and user skills (instructions for agent sessions), `skills.json`, which skills a session gets, and resolving a session's recorded skills (docs/catalog.md) | No Tauri. Text only: runs nothing, holds no secret. |
+| `crates/catalog/` | `alike-catalog`: catalog metadata and items assembled from what each owning system reports (docs/catalog.md, ADR 0018) | No Tauri, and only `alike-core` among the app's crates: no process, network, Keychain, trust or approval access (tested). |
+| `crates/addons/` | `alike-addons`: the built-in add-ons, what each needs and how it installs, and the zsh setup that turns them on in one space's terminals (ADR 0019) | No Tauri; only `alike-core` among the app's crates. Runs nothing: the desktop host runs a confirmed install, and starts terminals with the setup. |
+| `crates/tui/` | `alike`: the terminal host, the `alike` command (ADR 0020). The Welcome screen and spaces with tabs of split panes, the file list and the user's editor (ADR 0021), agents through `alike-agents` with the app's stores (ADR 0022), and models, MCP servers, skills, the catalog and add-ons through their crates, the app's stores and Keychain items (ADR 0023), drawn with ratatui. All of it runs in a background `alike` that outlives the terminal; `alike` in a terminal attaches to it over a private socket (ADR 0024); each pane is an `alike-pty` session parsed by `alacritty_terminal` | No Tauri, no webview. Thin like `src-tauri`: wiring, keys and drawing; rules both hosts need live in the crates. Shares the app's data folder and stores. |
+| `src-tauri/` | `alike-desktop`: the Tauri host | The only crate that depends on Tauri. Thin: wiring, commands, state. |
 | `src-tauri/capabilities/` | Which window may call which command | Every grant is explicit and reviewed. |
 | `src-tauri/permissions/autogenerated/` | Per-command `allow-*`/`deny-*` permissions generated by `tauri-build` | Committed, so permission changes show in review. CI fails on drift. |
 | `src/app/` | Composition root's UI: layout, sidebar, splitters, overlays, shortcuts, status bar | UI only. No business logic, no Tauri imports. |
@@ -86,7 +86,7 @@ Status markers used below: **[built]** exists in the repository today;
 | `src/home/` | The Welcome screen (the app's head): `Home` store, `/cd`, `/home` and `/name`, `HomeView` | Opens and closes folders only through the workbench; a folder that is not a recent one is chosen in the native picker. |
 | `src/lib/` | `Store` (observable state), `useStore`, workspace path helpers | Shared building blocks. |
 | `src/native/` | Typed client for native commands, error normalization | The only frontend module that may import `@tauri-apps/*`. |
-| `src/contracts/generated/` | TypeScript types generated from `x8ai-core` | Never edited by hand. Regenerate with `pnpm contracts`. |
+| `src/contracts/generated/` | TypeScript types generated from `alike-core` | Never edited by hand. Regenerate with `pnpm contracts`. |
 | `src/architecture.test.ts` | Tests that enforce the frontend module boundaries | Update deliberately when boundaries change. |
 | `docs/decisions/` | Architecture decision records | One per significant decision. |
 
@@ -120,10 +120,10 @@ the following:
 - stores and the workbench never import React;
 - the main window is granted exactly the commands the native client calls.
 
-Native dependency direction: `src-tauri` → feature crates → `x8ai-core`. Feature
-crates never depend on Tauri, which keeps them testable without a webview and
-reusable from another host: `crates/tui` (`x8ai`, ADR 0020) is the second one,
-and depends on them the same way.
+Native dependency direction: `src-tauri` → feature crates → `alike-core`.
+Feature crates never depend on Tauri, which keeps them testable without a
+webview and reusable from another host: `crates/tui` (`alike`, ADR 0020) is the
+second one, and depends on them the same way.
 
 ## 4. Frontend/native boundary [built]
 
@@ -139,7 +139,7 @@ side effects. They communicate only through Tauri IPC.
 | Channels (`tauri::ipc::Channel`) | native → webview, ordered stream | Streams and notifications: PTY output, workspace changes, search results, app events | [built] one per terminal session, one per workspace, one per search, one for app events |
 | Events | native → webview, broadcast | Low-rate notifications: session exited, file changed | [planned: as needed] |
 
-**Contracts.** Every type that crosses IPC is defined once in `x8ai-core` with serde
+**Contracts.** Every type that crosses IPC is defined once in `alike-core` with serde
 and exported to TypeScript with `ts-rs` (ADR 0003). The generated files are
 committed. CI regenerates them and fails if they differ from the committed copy.
 
@@ -158,7 +158,7 @@ revoking the grant and observing `Command get_app_info not allowed by ACL`.
 ### Adding a native command
 
 1. If the command introduces new request or response types, define them in the
-   appropriate crate (`x8ai-core` for contracts) with `#[derive(Serialize,
+   appropriate crate (`alike-core` for contracts) with `#[derive(Serialize,
    Deserialize, TS)]` and `#[ts(export)]`. Then run `pnpm contracts`.
 2. Implement the command in `src-tauri/src/commands.rs` (or a submodule). Keep it
    thin: validate the untrusted arguments, then call into a crate.
@@ -262,7 +262,7 @@ fit ─▶ terminal_resize ─▶ TIOCSWINSZ (the foreground process gets SIGWIN
 
 **Commands (`src-tauri/src/terminal.rs`)**: `terminal_create(size, events)` →
 `TerminalInfo { id, program, ackBytes }`; `terminal_write` (raw body plus the
-`x8ai-session-id` header); `terminal_resize(id, size)`; `terminal_ack(id, bytes)`;
+`alike-session-id` header); `terminal_resize(id, size)`; `terminal_ack(id, bytes)`;
 `terminal_is_busy(id)`; `terminal_close(id)`. Sizes are validated (1–4096 columns,
 1–2048 rows), and unknown ids are `notFound`.
 
@@ -545,9 +545,9 @@ The catalog is discovery and orchestration, not execution.
   (`agent.claude-code`, `model.anthropic.claude-sonnet-5`, `mcp.github`,
   `skill.tests-first`), a status (installed, configured, available, unavailable,
   unsupported), requirements, capabilities and typed details.
-- **One source of truth.** `x8ai-catalog` assembles items from what each owning
-  system reports: the agent runtime (`x8ai_agents::status`), the provider
-  registry (`x8ai_providers::status`), the MCP registry and the skill registry.
+- **One source of truth.** `alike-catalog` assembles items from what each owning
+  system reports: the agent runtime (`alike_agents::status`), the provider
+  registry (`alike_providers::status`), the MCP registry and the skill registry.
   Its own metadata (`builtin.json`) is presentation only: publisher when known,
   tags, a version. Its fields are closed, so it cannot configure anything.
 - **Actions are requests** to the owning system's commands (open Agents, set up
@@ -558,7 +558,7 @@ The catalog is discovery and orchestration, not execution.
 - **Future:** signed remote metadata, verified packages, and installation through
   the owning system behind its approval. The seams are `MetadataSource`,
   `SignedMetadata` and `Verifier`, none implemented remotely.
-- **Skills** (`x8ai-skills`) are instructions for a session, delivered by the
+- **Skills** (`alike-skills`) are instructions for a session, delivered by the
   agent's adapter (Claude Code: `--append-system-prompt`), recorded by id,
   version and fingerprint, and never silently upgraded.
 
@@ -586,7 +586,7 @@ Summarized here and detailed in `docs/security.md`:
    if its protocols are already known.
 2. **New agent with unusual configuration:** add a config adapter in the agents
    crate, implementing one trait.
-3. **New wire protocol or transport:** add an enum variant in `x8ai-core`. Tests and
+3. **New wire protocol or transport:** add an enum variant in `alike-core`. Tests and
    the generated TypeScript make every consumer handle it.
 4. **No in-process plugins.** Third-party code is not loaded into the app process or
    the webview. Integrations run as separate processes. If in-process

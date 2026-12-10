@@ -93,8 +93,8 @@ found.
 `crates/secrets/`. See ADR 0014.
 
 - **Where:** the login Keychain, one generic password per provider: service
-  `com.x8ai.workspace.providers`, account = the provider's secret name
-  (`anthropic`, `openai`, `google`, `openrouter`), label "x8ai Workspace provider
+  `com.alike.workspace.providers`, account = the provider's secret name
+  (`anthropic`, `openai`, `google`, `openrouter`), label "alike provider
   key (…)" in Keychain Access.
 - **Saving:** the webview sends the key once, in `provider_set_credential`. It is
   checked (not empty, at most 4096 bytes, one line, no control characters; a pasted
@@ -105,7 +105,7 @@ found.
   environment. Approving and creating the session only check that one is saved,
   which reads nothing. The key is kept in the app's memory after the first read,
   until the app quits or the key is replaced or removed, in the app or in
-  `x8ai`: macOS may ask
+  `alike`: macOS may ask
   for the Keychain password on a read (always for a build it does not recognize,
   such as an unsigned one that was rebuilt), so it asks at most once per app
   run. No command returns a key; `provider_list` reports only
@@ -224,12 +224,12 @@ refuses `"chat"`), so it can use OpenAI. It is configured through its
 documented command-line options only, for the run:
 
 - `-c` overrides, which take precedence over `~/.codex/config.toml`, declare a
-  model provider of the app's, `x8ai`: `name`, `base_url` (the provider's
+  model provider of the app's, `alike`: `name`, `base_url` (the provider's
   endpoint, pinned; a provider in the user's or the project's Codex
   configuration cannot take the key elsewhere), `wire_api = "responses"`, and
-  `env_key = "X8AI_CODEX_API_KEY"`. Then `model_provider = "x8ai"` selects it.
+  `env_key = "ALIKE_CODEX_API_KEY"`. Then `model_provider = "alike"` selects it.
 - `-m <model>`.
-- The key, in `X8AI_CODEX_API_KEY`, in that session's environment only. The
+- The key, in `ALIKE_CODEX_API_KEY`, in that session's environment only. The
   shell's `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `CODEX_API_KEY`,
   `OPENAI_ORGANIZATION` and `OPENAI_PROJECT` are removed (ADR 0015).
 
@@ -262,7 +262,7 @@ or none needed) are offered.
 
 The session keeps its model for every run: restart and "Terminal" relaunch with it,
 with the key as the app keeps it (above). The model is saved in the
-worktree's metadata (`~/.x8ai/worktrees/…/<name>.json`: provider id and model id,
+worktree's metadata (`~/.alike/worktrees/…/<name>.json`: provider id and model id,
 never a key), so a session found after the app restarts keeps it. The catalog
 (Phase 8, docs/catalog.md) lists the same providers and models from this
 registry. "Use for the next launch" there only selects the model on the agent
@@ -304,16 +304,16 @@ side by side.
 
 | File | Holds | Never holds |
 | --- | --- | --- |
-| Keychain, `com.x8ai.workspace.providers` | API keys | — |
+| Keychain, `com.alike.workspace.providers` | API keys | — |
 | `<app data>/providers.json` (0600) | model ids the user added, per provider | keys |
 | `<app data>/agent-approvals.json` (0600) | agent, program, arguments, provider id, endpoint | keys, model ids |
-| `~/.x8ai/worktrees/<repo>/<name>.json` | the worktree's agent, token, base commit, provider id and model id | keys |
+| `~/.alike/worktrees/<repo>/<name>.json` | the worktree's agent, token, base commit, provider id and model id | keys |
 
 ## Security boundaries
 
 | Rule | How |
 | --- | --- |
-| Keys only in the Keychain | `x8ai-secrets`; tests scan every file the app and a session touched for the key |
+| Keys only in the Keychain | `alike-secrets`; tests scan every file the app and a session touched for the key |
 | The webview never receives a key | No command returns one; `ProviderStatus` has no field for one (tested) |
 | A key reaches only the agent it was chosen for | Read when that session is created and run, placed in that process's environment only. The app's own environment never holds it, so shells do not inherit it (tested with a child's environment) |
 | No key in logs or errors | Redacted `Debug` on every type that can hold one; errors never echo input; no logging of environments (reviewed: the native side logs two things, neither with an environment) |

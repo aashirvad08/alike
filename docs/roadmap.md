@@ -20,16 +20,16 @@ are part of every phase, not a final pass (`docs/security.md`).
 | 11 | Skills, templates and presets | Planned |
 | 12 | Hardening, distribution and Linux | Planned |
 
-The terminal version, `x8ai` (ADR 0020), comes in steps of its own, alongside
+The terminal version, `alike` (ADR 0020), comes in steps of its own, alongside
 the phases. Each step is pushed and released before the next starts.
 
 | Step | Theme | Status |
 | --- | --- | --- |
-| T1 | `x8ai`: the Welcome screen, spaces with a shell, the Homebrew tap | **Complete** |
+| T1 | `alike`: the Welcome screen, spaces with a shell, the Homebrew tap | **Complete** |
 | T2 | Split panes and tabs, the file list and `$EDITOR` | **Complete** |
 | T3 | Agents: trust, the launch dialog, sessions and reviewing changes | **Complete** |
 | T4 | Models, MCP, skills, the catalog and add-ons | **Complete** |
-| T5 | A background process: spaces outlive the window, and `x8ai` reattaches | **Complete** |
+| T5 | A background process: spaces outlive the window, and `alike` reattaches | **Complete** |
 | T6 | The app's look: its palette, greeting, bars, panels and dialogs | **Complete** |
 | T7 | An orchestrator: an agent starts agents, each in a pane | **Complete** |
 | T8 | Context between agents (`/get`, `/give`), and more to `/share` | **Complete** |
@@ -41,8 +41,8 @@ the phases. Each step is pushed and released before the next starts.
 **Objective.** Establish a clean, scalable, documented foundation that proves the
 architecture works, without building product features.
 
-**Major components.** A Tauri 2 app shell for macOS. A Cargo workspace (`x8ai-core`
-contracts, `x8ai-desktop` host). A React and TypeScript frontend with a typed
+**Major components.** A Tauri 2 app shell for macOS. A Cargo workspace (`alike-core`
+contracts, `alike-desktop` host). A React and TypeScript frontend with a typed
 native client. IPC contracts generated from Rust. The capability-based command
 allowlist. Integration definitions for agents, model providers and MCP servers.
 Architecture, roadmap, security docs and ADRs. CI.
@@ -177,7 +177,7 @@ user's working tree or each other's work (docs/multi-agent.md, ADR 0013).
 **Major components.** `crates/git` (the user's `git`: repository facts,
 worktrees, changes). Agent sessions in the runtime: agent, workspace, working
 directory, worktree, start time, state, PTY session. A linked worktree per session
-under `~/.x8ai/worktrees`, on branch `agent/<agent>/<token>`. Rediscovery after a
+under `~/.alike/worktrees`, on branch `agent/<agent>/<token>`. Rediscovery after a
 restart. Review: changed files, commits and the diff, read-only in the editor.
 Safe removal. Explicit non-Git behavior.
 
@@ -196,11 +196,11 @@ Safe removal. Explicit non-Git behavior.
 **Objective.** Configure model providers once and use them from any compatible
 agent.
 
-**Delivered** (docs/models.md; ADRs 0014, 0015, 0016). An `x8ai-secrets` crate
-(macOS Keychain, a value type that cannot be printed). An `x8ai-providers` crate:
+**Delivered** (docs/models.md; ADRs 0014, 0015, 0016). An `alike-secrets` crate
+(macOS Keychain, a value type that cannot be printed). An `alike-providers` crate:
 Anthropic, OpenAI, Google, OpenRouter (a gateway) and Ollama (local), model ids from
 the definition, from Ollama or from the user, non-secret `providers.json`, Ollama
-detection on request. Agent adapters in `x8ai-agents` for Claude Code and OpenCode,
+detection on request. Agent adapters in `alike-agents` for Claude Code and OpenCode,
 behind one trait; none for Codex. Model selection per session, kept with its
 worktree. An explicit environment precedence rule. Approvals that pin the provider
 and endpoint. A Models view and a model choice at launch.
@@ -236,7 +236,7 @@ and endpoint. A Models view and a model choice at launch.
 agent use them.
 
 **Delivered** (docs/mcp.md; ADR 0017).
-- An `x8ai-mcp` crate: a registry of servers the user adds (stdio or Streamable
+- An `alike-mcp` crate: a registry of servers the user adds (stdio or Streamable
   HTTP, variables by name and source, enabled, scope global, workspace or
   session), secrets in the Keychain, and per-workspace approvals pinning exactly
   what runs.
@@ -280,16 +280,17 @@ the app knows, see what each needs, and bring them into a session, without a
 second way to configure or run anything.
 
 **Delivered** (docs/catalog.md; ADR 0018).
-- An `x8ai-catalog` crate. It assembles items (agents, providers and models, MCP
-  servers, skills), with stable ids, statuses, requirements and capabilities,
-  from what each owning system reports. It adds presentation metadata of its own
-  (publisher when known, tags, a version) that cannot configure anything. It is
-  pure: no process, network, Keychain, trust or approval access (tested).
+- An `alike-catalog` crate. It assembles items (agents, providers and models,
+  MCP servers, skills), with stable ids, statuses, requirements and
+  capabilities, from what each owning system reports. It adds presentation
+  metadata of its own (publisher when known, tags, a version) that cannot
+  configure anything. It is pure: no process, network, Keychain, trust or
+  approval access (tested).
 - A Catalog tab (⇧⌘K). Categories, local instant search, a status filter, and
   per-item actions that go to the owning system: open Agents, set up in Models,
   enable, disable or configure an MCP server, add or edit a skill, and choose a
   model, a server or a skill for the next launch.
-- Skills: an `x8ai-skills` crate with three built-in skills and the user's own
+- Skills: an `alike-skills` crate with three built-in skills and the user's own
   (`skills.json`). They are text only and refuse anything that looks like a key.
   They are scoped to every session, one folder, or chosen at launch. Claude Code
   gets them through `--append-system-prompt`. OpenCode and Codex are unsupported,
@@ -386,21 +387,22 @@ containers or VMs for agent sessions). An external security review. A Linux buil
 - The Linux build passes CI and runs the terminal and an agent session end to end.
 - The sandboxing decision is recorded in an ADR, whether it is adopted or not.
 
-## Terminal step T1 — `x8ai`, the Welcome and a space's shell
+## Terminal step T1 — `alike`, the Welcome and a space's shell
 
 **Objective.** One command installs the workspace, and it runs in the user's own
 terminal: the Welcome screen, then a space with a real shell.
 
-**Major components.** `crates/tui` (the `x8ai` command): ratatui over crossterm,
-panes as `x8ai-pty` sessions parsed by `alacritty_terminal`, the Ctrl-g prefix,
-the app's stores shared through its data folder. A release workflow that builds
-a universal binary from a tag, and a Homebrew formula in `aashirvad08/homebrew-tap`.
+**Major components.** `crates/tui` (the `alike` command): ratatui over
+crossterm, panes as `alike-pty` sessions parsed by `alacritty_terminal`, the
+Ctrl-g prefix, the app's stores shared through its data folder. A release
+workflow that builds a universal binary from a tag, and a Homebrew formula in
+`aashirvad08/homebrew-tap`.
 
 **Acceptance criteria.**
-- `brew install aashirvad08/tap/x8ai` installs it on Apple silicon and Intel;
-  `x8ai` opens the Welcome screen in the terminal.
+- `brew install aashirvad08/tap/alike` installs it on Apple silicon and Intel;
+  `alike` opens the Welcome screen in the terminal.
 - `/cd` (a recent space by name or path, or a typed folder), `/new` and `/home`
-  open a space with a login shell in its folder and `X8AI_SPACE` set; Ctrl-g h
+  open a space with a login shell in its folder and `ALIKE_SPACE` set; Ctrl-g h
   shows the Welcome while the shell keeps running; `/cd` back finds it as left.
 - Recent spaces, ids and trust are the app's own.
 - Quitting asks first while a program runs in a shell; every shell is hung up
@@ -409,12 +411,12 @@ a universal binary from a tag, and a Homebrew formula in `aashirvad08/homebrew-t
 
 ## Terminal step T2 — panes, tabs, the file list and the editor
 
-**Objective.** A space in `x8ai` holds a working session: shells side by side
+**Objective.** A space in `alike` holds a working session: shells side by side
 and in tabs, the folder's files, and the user's editor (ADR 0021).
 
 **Major components.** Pane trees per tab (`layout.rs`), the file list through
-`x8ai-workspace` with its watcher (`files.rs`), editor tabs started as git
-starts the editor, mouse reports for programs that ask, and `x8ai`'s own
+`alike-workspace` with its watcher (`files.rs`), editor tabs started as git
+starts the editor, mouse reports for programs that ask, and `alike`'s own
 selection, copied with `pbcopy`.
 
 **Acceptance criteria.**
@@ -431,12 +433,12 @@ selection, copied with `pbcopy`.
 
 ## Terminal step T3 — agents
 
-**Objective.** Agents in `x8ai` as in the app's Agents view: started in a
+**Objective.** Agents in `alike` as in the app's Agents view: started in a
 worktree of their own, only in trusted folders and once allowed there, then
 watched, reviewed, run again, stopped and removed (ADR 0022).
 
 **Major components.** The Agents panel (`app/agent_panel.rs`), `agents.rs`
-over `x8ai-agents` (runtime, isolation, plans), trust and approvals through the
+over `alike-agents` (runtime, isolation, plans), trust and approvals through the
 app's stores (`spaces.rs`), agent panes that stay when the agent ends, and the
 review in `less`.
 
@@ -456,14 +458,14 @@ review in `less`.
 ## Terminal step T4 — models, MCP, skills, the catalog and add-ons
 
 **Objective.** What the app's Models, MCP, Catalog and Add-ons views do, in
-`x8ai`, and agents launched with a model, MCP servers and skills (ADR 0023).
+`alike`, and agents launched with a model, MCP servers and skills (ADR 0023).
 
 **Major components.** The list panels (`app/panels.rs`, `listing.rs`), forms
 and pickers (`dialog.rs`), `services.rs` over the app's stores, the Keychain
-and an MCP runtime of `x8ai`'s own, with `x8ai --mcp-bridge` as the bridge.
+and an MCP runtime of `alike`'s own, with `alike --mcp-bridge` as the bridge.
 Logic both hosts need moved into the crates: a session's MCP servers
-(`x8ai_mcp::selection`) and a space's terminal environment
-(`x8ai_addons::space`).
+(`alike_mcp::selection`) and a space's terminal environment
+(`alike_addons::space`).
 
 **Acceptance criteria.**
 - A provider's key is saved in the Keychain from a form that never shows it;
@@ -484,34 +486,34 @@ Logic both hosts need moved into the crates: a session's MCP servers
   only): the key, model, skill and an MCP server's secret reach a stand-in
   agent; add-ons are added, removed and shared.
 
-## Terminal step T5 — the background `x8ai`
+## Terminal step T5 — the background `alike`
 
 **Objective.** Closing the terminal stops nothing: spaces, shells and agents
-keep running, and `x8ai` comes back to them, from any terminal (ADR 0024).
+keep running, and `alike` comes back to them, from any terminal (ADR 0024).
 
-**Major components.** The background `x8ai` (`server.rs`): the same binary,
+**Major components.** The background `alike` (`server.rs`): the same binary,
 in a session of its own, holding the app and drawing for the terminal
-attached; `x8ai` in a terminal as its client (`client.rs`); the frames between
-them (`wire.rs`); a private folder `~/.x8ai/server/` with its socket, lock,
+attached; `alike` in a terminal as its client (`client.rs`); the frames between
+them (`wire.rs`); a private folder `~/.alike/server/` with its socket, lock,
 process id and log.
 
 **Acceptance criteria.**
 - Closing the terminal leaves a space's shell and its agent running; the next
-  `x8ai` shows them as they were, the agent further on.
-- Ctrl-g d and `/detach` leave it running; `x8ai` in another terminal takes it
-  over and the first one returns to its shell; `x8ai <folder>` opens that
+  `alike` shows them as they were, the agent further on.
+- Ctrl-g d and `/detach` leave it running; `alike` in another terminal takes it
+  over and the first one returns to its shell; `alike <folder>` opens that
   folder when attaching.
-- Quitting, and `x8ai --stop`, end every program before the terminal is given
+- Quitting, and `alike --stop`, end every program before the terminal is given
   back; with nothing open it ends by itself.
 - Only the user's own processes reach it; one runs per user; a terminal of
-  another protocol is told how to go on; `x8ai` inside one of its own panes
+  another protocol is told how to go on; `alike` inside one of its own panes
   refuses to attach to itself.
 - End-to-end tests of the real binary on a PTY: hanging up, coming back,
   taking over, detaching, stopping, ending by itself, a refused protocol.
 
 ## Terminal step T6 — the app's look
 
-**Objective.** `x8ai` looks like the app in every terminal (ADR 0025).
+**Objective.** `alike` looks like the app in every terminal (ADR 0025).
 
 **Major components.** The app's palette in `theme.rs` (dark and light, as
 macOS is; 24-bit or the nearest of 256), painted on every cell by `ui.rs`; the
@@ -535,8 +537,8 @@ on attach and given back on leaving.
 **Objective.** An agent hands parts of a task to other agents, and the user
 watches each one work in a pane of its own (ADR 0026).
 
-**Major components.** A built-in MCP server, `x8ai`, answered by the background
-`x8ai` on the session's own socket (`crates/mcp`); its tools, answered by the
+**Major components.** A built-in MCP server, `alike`, answered by the background
+`alike` on the session's own socket (`crates/mcp`); its tools, answered by the
 app's loop (`crates/tui`); a first prompt for each agent (`crates/agents`
 adapters); workers placed beside the orchestrator (`layout.rs`); `w` in the
 Agents panel and the approval that lists it.
@@ -563,7 +565,7 @@ Agents panel and the approval that lists it.
 
 ## Terminal step T8 — context between agents, and settings between spaces
 
-**Objective.** Hand one agent's work to another in `x8ai` as in the app, and
+**Objective.** Hand one agent's work to another in `alike` as in the app, and
 set up a space like another in one step (ADR 0027).
 
 **Major components.** The app's context text, ported (`crates/tui/src/context.rs`);

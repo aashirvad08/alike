@@ -16,10 +16,10 @@ which are described below.
 ## Architecture
 
 ```
- Catalog view ──catalog_list──▶ catalog.rs (desktop) ──▶ x8ai-catalog::assemble(metadata, facts)
+ Catalog view ──catalog_list──▶ catalog.rs (desktop) ──▶ alike-catalog::assemble(metadata, facts)
                                        │ facts, from each owning system:
-                                       ├─ agent runtime   x8ai_agents::status      (program on the login PATH?)
-                                       ├─ providers       x8ai_providers::status   (key saved? Ollama last seen?)
+                                       ├─ agent runtime   alike_agents::status     (program on the login PATH?)
+                                       ├─ providers       alike_providers::status  (key saved? Ollama last seen?)
                                        ├─ MCP registry    Mcp::statuses            (enabled, configured, supported)
                                        └─ skill registry  Skills::statuses         (which agents take skills)
                                          metadata: crates/catalog/src/builtin.json (publisher, tags, version)
@@ -36,7 +36,7 @@ which are described below.
  launch (unchanged): agent card ──▶ approval dialog (agent + model + MCP + skills + folder) ──▶ session
 ```
 
-`x8ai-catalog` is a pure crate. It depends on the contracts (`x8ai-core`) and
+`alike-catalog` is a pure crate. It depends on the contracts (`alike-core`) and
 serialization only: no PTY, agent runtime, MCP runtime, Keychain, workspace
 stores, HTTP client or Tauri. A test checks its manifest and source for each of
 these, and for process, socket and file-writing APIs. The desktop command that
@@ -202,7 +202,7 @@ The launch flow is Phase 7's, with skills added:
 - **A session records** its agent, its model (provider and model id), its MCP
   server ids and its skills: each skill's id, version and a fingerprint of its
   name and instructions. The text stays in the registry. In a Git repository the
-  worktree's metadata (`~/.x8ai/worktrees/…json`, outside the worktree) keeps the
+  worktree's metadata (`~/.alike/worktrees/…json`, outside the worktree) keeps the
   same, so a session is the same session after the app restarts. Nothing of the
   catalog or of a skill is written into the worktree.
 - **Global and workspace skills** apply to new sessions of agents that take
@@ -283,7 +283,7 @@ Designed for, not implemented. A later phase can add:
                 → registered with the system that owns it (runtime, providers, MCP, skills)
 ```
 
-The seams exist in `x8ai-catalog`: `MetadataSource` (only `Builtin` implements
+The seams exist in `alike-catalog`: `MetadataSource` (only `Builtin` implements
 it), `SignedMetadata` (bytes, detached signature, key id) and `Verifier`
 (unimplemented). Metadata that claims `remote` is refused today. A remote
 catalog would add presentation and, separately, verified packages. It would
@@ -313,14 +313,14 @@ attached, changed or removed).
 
 | File | Holds |
 | --- | --- |
-| `crates/catalog/` | `x8ai-catalog`: metadata, assembly, status rules, source seams |
+| `crates/catalog/` | `alike-catalog`: metadata, assembly, status rules, source seams |
 | `crates/catalog/src/builtin.json` | Presentation metadata for built-in agents and providers |
-| `crates/skills/` | `x8ai-skills`: the registry, attach and resolve |
+| `crates/skills/` | `alike-skills`: the registry, attach and resolve |
 | `crates/skills/src/builtin.json` | Built-in skills |
 | `crates/core/src/{catalog,skill}.rs` | Contracts |
 | `src-tauri/src/{catalog,skills}.rs` | Commands |
 | `src/catalog/`, `src/skills/`, `src/agents/draft.ts` | The Catalog tab, the skill store, and the next launch's choices |
-| `~/Library/Application Support/com.x8ai.workspace/skills.json` | The user's skills (0600) |
+| `~/Library/Application Support/com.alike.workspace/skills.json` | The user's skills (0600) |
 
 ## Known limitations
 

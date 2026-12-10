@@ -36,3 +36,4 @@ NNNN), **Context**, **Decision**, **Consequences**, and **Alternatives considere
 | [0026](0026-an-agent-starts-agents-in-panes.md) | An agent starts agents in panes, through a built-in MCP server in `x8ai` | Accepted, amended by 0028 |
 | [0027](0027-context-and-settings-between-agents-and-spaces-in-x8ai.md) | Context between agents, and settings between spaces, in `x8ai` | Accepted |
 | [0028](0028-workers-in-a-tab-of-their-own.md) | Workers in a tab of their own, listed under their agent | Accepted |
+| [0029](0029-x8ai-is-renamed-alike.md) | x8ai is renamed alike; records before it keep the old name | Accepted |

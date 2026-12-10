@@ -5,7 +5,7 @@ that session only, through each agent's documented per-session mechanism. The
 app owns the servers' definitions, secrets and approvals, and the processes of
 stdio servers, which belong to the agent session they were started for. The
 agent remains the MCP client. The app never contacts an HTTP server, and never
-installs or downloads anything. It speaks MCP itself only as `x8ai`'s own
+installs or downloads anything. It speaks MCP itself only as `alike`'s own
 server, below, which starts no program.
 
 Built in Phase 7. Decision: ADR 0017. Builds on the agent runtime (Phases 4–5,
@@ -16,23 +16,23 @@ docs/models.md).
 
 ```
  MCP view ──add/edit/enable/remove, secrets──▶ mcp_* commands ──▶ mcp-servers.json (no secrets)
-                                                                  Keychain (com.x8ai.workspace.mcp)
+                                                                  Keychain (com.alike.workspace.mcp)
  Agents view ──launch(agent, model, session servers)──▶ agent_* commands
-      1. which servers the session gets (global, this folder's, chosen)       x8ai-mcp::session
-      2. what exactly each would run (command resolved on the login PATH)     x8ai-mcp::prepare
-      3. trust + approval of exactly that (one native dialog)                 x8ai-mcp::authorize
-      4. for stdio: a private socket per server                               x8ai-mcp::runtime
-      5. the agent told where they are, for this session only                 x8ai-agents::adapter
+      1. which servers the session gets (global, this folder's, chosen)       alike-mcp::session
+      2. what exactly each would run (command resolved on the login PATH)     alike-mcp::prepare
+      3. trust + approval of exactly that (one native dialog)                 alike-mcp::authorize
+      4. for stdio: a private socket per server                               alike-mcp::runtime
+      5. the agent told where they are, for this session only                 alike-agents::adapter
       6. the agent runs; it connects; the app starts the server; stops it with the agent
 
- agent ──spawns──▶ bridge ⇄ ~/.x8ai/mcp/<session>-<token>/<n>.sock ⇄ app ──spawns──▶ stdio server
+ agent ──spawns──▶ bridge ⇄ ~/.alike/mcp/<session>-<token>/<n>.sock ⇄ app ──spawns──▶ stdio server
  agent ─────────────────────────── HTTPS ───────────────────────────────────────────▶ HTTP server
 ```
 
 | Piece | Where |
 | --- | --- |
 | Registry entry, IPC types, validation | `crates/core/src/mcp.rs` (`McpServer`, `McpServerInput`, `McpServerStatus`, `SessionMcpServer`) |
-| Registry, approvals, selection, environment, runtime, bridge | `crates/mcp` (`x8ai-mcp`, no Tauri) |
+| Registry, approvals, selection, environment, runtime, bridge | `crates/mcp` (`alike-mcp`, no Tauri) |
 | Per-agent MCP configuration | `crates/agents/src/adapter/` (`AgentAdapter::mcp`, `configure_mcp`, `attach_mcp`) |
 | Commands | `src-tauri/src/mcp.rs`, `src-tauri/src/agents.rs` |
 | UI | `src/mcp/` (the MCP tab, ⇧⌘U), `src/agents/` (launch choices, session card) |
@@ -60,7 +60,7 @@ configured.
   `github-2`), stable afterwards. Approvals, secrets and sessions refer to it, so
   a removed server's id is never given to another one: the file remembers the
   last 1,024 removed ids (`retired`).
-- **Copies:** in `x8ai`, `/share` can copy a server that belongs to one folder
+- **Copies:** in `alike`, `/share` can copy a server that belongs to one folder
   to another (ADR 0027): a new server with an id of its own (`github-2`), the
   same command, arguments or URL and variables, scoped to the other folder, and
   the secrets saved for it copied to its own Keychain items. It is not approved
@@ -138,12 +138,13 @@ these checks. The agent contacts the URL; the app never does.
 1. **Nothing runs** because a server exists, because the app started, or because
    a session was created.
 2. When a session's agent **runs** (`agent_run`), after trust and approval, the
-   app makes a directory `~/.x8ai/mcp/<session>-<token>/` (0700) with one socket
-   per stdio server (0600). The agent is told to run the **bridge** for each: the
-   app's own executable with `--mcp-bridge <socket>`, a command that connects its
-   stdin and stdout to the socket and knows nothing else. `x8ai`, the terminal
-   version, does the same for the sessions it runs, with its own runtime, its
-   own binary as the bridge and its own folder, `~/.x8ai/mcp-<pid>/` (ADR 0023).
+   app makes a directory `~/.alike/mcp/<session>-<token>/` (0700) with one
+   socket per stdio server (0600). The agent is told to run the **bridge** for
+   each: the app's own executable with `--mcp-bridge <socket>`, a command that
+   connects its stdin and stdout to the socket and knows nothing else. `alike`,
+   the terminal version, does the same for the sessions it runs, with its own
+   runtime, its own binary as the bridge and its own folder,
+   `~/.alike/mcp-<pid>/` (ADR 0023).
 3. When the agent **connects**, the app checks the connecting process: it must be
    the session's agent or one of its descendants (the peer process id, from
    `LOCAL_PEERPID` on macOS or `SO_PEERCRED` on Linux, walked up to the agent's).
@@ -226,7 +227,7 @@ Nothing else reaches a server:
 
 ## Secrets
 
-Keychain service `com.x8ai.workspace.mcp`, one generic password per server
+Keychain service `com.alike.workspace.mcp`, one generic password per server
 variable, account `<server id>/<VARIABLE>`. This is the same mechanism and the
 same rules as provider keys (ADR 0014, docs/models.md):
 - the webview sends a value once, to save it (`mcp_set_secret`), and the field is
@@ -236,7 +237,7 @@ same rules as provider keys (ADR 0014, docs/models.md):
 - a value is read natively only to start the server, and placed only in that
   server's environment: never the agent's, never a file. It is kept in the
   app's memory after the first read, until the app quits or the value is
-  replaced or removed, in the app or in `x8ai`, so macOS asks for the Keychain
+  replaced or removed, in the app or in `alike`, so macOS asks for the Keychain
   password at most once per app run;
 - removing a server, or removing a secret variable from it, deletes the saved
   value.
@@ -273,39 +274,39 @@ Creating a session, and every run, check trust and approval natively. The runtim
 can only be started with an `Authorized` set, made by `authorize` from exactly the
 prepared servers, and every launch must match one of them.
 
-## `x8ai`'s own server
+## `alike`'s own server
 
-`x8ai` can give a session one more server, its own, so that its agent can start
+`alike` can give a session one more server, its own, so that its agent can start
 other agents in panes beside it (ADR 0026, roadmap step T7). Built so far:
 `list_agents`, which says which agents it may start in the folder, why each
 other one can't be started yet, and the workers it started; `spawn_agent`,
 which starts one on a task (docs/multi-agent.md, "Workers"); and
 `wait_for_agents`, `read_agent`, `agent_changes` and `stop_agent`, which watch
 and stop its workers. `wait_for_agents` waits on the connection's own thread,
-asking `x8ai`'s loop for the workers' states twice a second, so the loop never
+asking `alike`'s loop for the workers' states twice a second, so the loop never
 waits.
 
 - **Turned on per launch:** `w` on an agent's row in the Agents panel, shown
   with the other choices (`→ workers`). Only agents whose adapter takes MCP
   servers for one session can have it: Claude Code and OpenCode, not Codex.
-- **Recorded with the session** as the MCP server `x8ai--workers`, an id no
+- **Recorded with the session** as the MCP server `alike--workers`, an id no
   registry server can have (ids made from names never hold two dashes in a
   row, and the registry refuses it). Running the session again gives it the
-  server again, checked again. The app, and an `x8ai` from before it, run such a
-  session without it.
-- **Approved** in the same question as the agent and its servers ("x8ai (built
+  server again, checked again. The app, and an `alike` from before it, run such
+  a session without it.
+- **Approved** in the same question as the agent and its servers ("alike (built
   in): …"), and recorded in `mcp-approvals.json` by name and the version of
   what its tools may do (`builtIn`); a new version asks again. Versions before
   it ignore that field, and drop it when they save the file, which only means
   asking again. Untrusting the folder removes it with the rest.
-- **Answered by `x8ai` itself** (`crates/mcp/src/builtin.rs`): one more socket
+- **Answered by `alike` itself** (`crates/mcp/src/builtin.rs`): one more socket
   in the session's run, `x.sock`, with the same checks as a stdio server's (only
   the session's agent, one connection at a time, ending with the run). The agent
-  reaches it through the bridge, under the name `x8ai`. It speaks MCP's JSON-RPC,
+  reaches it through the bridge, under the name `alike`. It speaks MCP's JSON-RPC,
   one message per line: `initialize`, `ping`, `tools/list` and `tools/call`;
   notifications are ignored, other methods are answered "method not found", and
-  a line over 1 MiB closes the connection. Each tool call goes to `x8ai`'s loop,
-  which answers it for that session only (`crates/tui/src/workers.rs`).
+  a line over 1 MiB closes the connection. Each tool call goes to `alike`'s
+  loop, which answers it for that session only (`crates/tui/src/workers.rs`).
 
 ## Agent adapters
 
@@ -315,11 +316,11 @@ The existing `AgentAdapter` trait gained two methods, unsupported by default:
 
 `attach_mcp` applies them to a launch. It refuses a transport the agent's
 definition does not declare (`capabilities.mcpTransports`). Servers are named
-`x8ai-<id>` for the agent, so they cannot collide with the agent's own.
+`alike-<id>` for the agent, so they cannot collide with the agent's own.
 
 | Agent | Mechanism (documented) | Global configuration |
 | --- | --- | --- |
-| Claude Code | `--mcp-config '{"mcpServers": {"x8ai-github": {"type": "stdio", "command": <bridge>, "args": ["--mcp-bridge", <socket>]}, "x8ai-docs": {"type": "http", "url": …}}}'`; not `--strict-mcp-config`, so the user's and the project's own servers stay theirs | `~/.claude`, `~/.claude.json` never written by the app |
+| Claude Code | `--mcp-config '{"mcpServers": {"alike-github": {"type": "stdio", "command": <bridge>, "args": ["--mcp-bridge", <socket>]}, "alike-docs": {"type": "http", "url": …}}}'`; not `--strict-mcp-config`, so the user's and the project's own servers stay theirs | `~/.claude`, `~/.claude.json` never written by the app |
 | OpenCode | an `mcp` key (`{"type": "local", "command": [<bridge>, "--mcp-bridge", <socket>], "enabled": true}` or `{"type": "remote", "url", "enabled": true}`) merged into `OPENCODE_CONFIG_CONTENT`: the app's inline configuration if it configured a provider, or the shell's, or a new one | OpenCode's files never written |
 | Codex, others | no adapter: reported as not supported; a session gets no servers, and choosing one for it is refused | untouched |
 
@@ -363,10 +364,10 @@ supplies a command, a path, a socket or a value.
 | --- | --- | --- |
 | `<app data>/mcp-servers.json` (0600) | servers: names, command and arguments or URL, variable names and sources, enabled, scope | secret values |
 | `<app data>/mcp-approvals.json` (0600) | per folder: server id, resolved executable, arguments or URL, variables by name and source | secret values |
-| Keychain, `com.x8ai.workspace.mcp` | secret values | — |
-| `~/.x8ai/worktrees/…/<name>.json` | the session's server ids | configuration, secrets |
-| `~/.x8ai/mcp/<session>-<token>/*.sock` | sockets, while the agent runs | anything else |
-| `~/.x8ai/mcp-<pid>/<session>-<token>/*.sock` | the same, for sessions `x8ai` runs (ADR 0023); removed when it quits | anything else |
+| Keychain, `com.alike.workspace.mcp` | secret values | — |
+| `~/.alike/worktrees/…/<name>.json` | the session's server ids | configuration, secrets |
+| `~/.alike/mcp/<session>-<token>/*.sock` | sockets, while the agent runs | anything else |
+| `~/.alike/mcp-<pid>/<session>-<token>/*.sock` | the same, for sessions `alike` runs (ADR 0023); removed when it quits | anything else |
 
 ## Known limitations
 
@@ -385,7 +386,7 @@ supplies a command, a path, a socket or a value.
   verified against a running OpenCode.
 - **Codex** has an adapter for its model only: it gets no servers.
 - Duplicate-server resolution inside an agent (the user's own server with the
-  same command) follows the agent's rules; the app's are named `x8ai-<id>`.
+  same command) follows the agent's rules; the app's are named `alike-<id>`.
 - SSE servers, header secrets, and server definitions from a catalog are not
   supported. The Phase 8 catalog shows the servers configured here, and can
   enable, disable or attach them to the next launch through the same commands.
@@ -401,7 +402,7 @@ supplies a command, a path, a socket or a value.
   - an entry serializes without values.
 - `crates/mcp/tests/registry.rs`:
   - creation and persistence;
-  - a damaged file, and bad entries dropped, `x8ai`'s own server's id too;
+  - a damaged file, and bad entries dropped, `alike`'s own server's id too;
   - add, edit (id kept), enable and disable, remove;
   - invalid servers refused before anything is stored;
   - global, workspace and session scopes;
@@ -412,7 +413,7 @@ supplies a command, a path, a socket or a value.
   - a changed command, argument, variable or source, the same name found
     elsewhere on `PATH`, or a changed URL needs a new approval; cosmetic changes
     do not;
-  - `x8ai`'s own server is allowed per folder and version, survives forgetting
+  - `alike`'s own server is allowed per folder and version, survives forgetting
     a registry server, and goes with the folder's trust;
   - a missing command is not resolved in the workspace;
   - the environment is the base plus the server's own variables, never provider
@@ -436,7 +437,7 @@ supplies a command, a path, a socket or a value.
   - a new runtime starts nothing and sweeps leftovers;
   - a late stop of an old run spares the new one;
   - the secret is not written anywhere;
-  - `x8ai`'s own server answers only once allowed, only the session's agent,
+  - `alike`'s own server answers only once allowed, only the session's agent,
     one connection at a time, and goes with the run.
 - `crates/mcp/src/builtin.rs`: its JSON-RPC, versions, tool errors, what it
   refuses, and a line too long.

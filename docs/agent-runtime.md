@@ -106,7 +106,7 @@ Workspace (canonical root)
 - **What is stored:** per workspace root, each approved agent's id, the executable
   path and arguments that were shown when the user allowed it, and when. Nothing
   else.
-- **Where:** `~/Library/Application Support/com.x8ai.workspace/agent-approvals.json`,
+- **Where:** `~/Library/Application Support/com.alike.workspace/agent-approvals.json`,
   mode 0600 in a 0700 directory, replaced atomically; a damaged file is set aside
   and approves nothing. Never in the project directory: a repository must not be
   able to approve agents for itself, and nothing the app reads from a workspace can
@@ -167,14 +167,14 @@ Refresh):
   session's child and saves no transcript ("Transcript saving is off — inherited
   CLAUDE_CODE_CHILD_SESSION marker"). An agent the app launches, or `claude`
   typed in one of its shells, is a session of its own, so the marker stops at
-  every terminal the app starts (`x8ai-pty`, `Program::command`), and at an
+  every terminal the app starts (`alike-pty`, `Program::command`), and at an
   agent's planned environment (`plan`, in `crates/agents/src/runtime.rs`). The
   other variables pass as before.
 - If the environment cannot be read, agents are looked up with the app's own
   environment and the Agents view says why.
-- `x8ai`, the terminal version, does not read it: it was started from the
+- `alike`, the terminal version, does not read it: it was started from the
   user's shell, so its own environment is that one (ADR 0022). Its background
-  process keeps the environment of the `x8ai` that started it (ADR 0024).
+  process keeps the environment of the `alike` that started it (ADR 0024).
 
 This is what the user's own terminal would give the agent, including variables
 their startup files export. Unless the user chose a provider and model for the
@@ -244,8 +244,8 @@ built-in definitions).
   real Claude Code, on a machine that has it:
 
   ```sh
-  X8AI_LIVE_WORKSPACE=/some/scratch/folder \
-    cargo test -p x8ai-agents --test live_claude -- --ignored --nocapture
+  ALIKE_LIVE_WORKSPACE=/some/scratch/folder \
+    cargo test -p alike-agents --test live_claude -- --ignored --nocapture
   ```
 
   It never sends Claude a prompt; it only presses Ctrl+C and closes sessions.
