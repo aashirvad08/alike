@@ -3,7 +3,7 @@
  * provider and model ids; what opens, and whether it may, is decided as for any
  * launch (the agent that can use it, trust, approval).
  */
-export const MODEL_DRAG_TYPE = "application/x-x8ai-model";
+export const MODEL_DRAG_TYPE = "application/x-alike-model";
 
 export interface DraggedModel {
   readonly provider: string;

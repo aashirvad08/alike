@@ -6,13 +6,13 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
-use x8ai_agents::adapter::{
+use alike_agents::adapter::{
     AgentSkill, ConfigureError, MAX_TASK, attach_first_prompt, attach_mcp, attach_skills,
     check_task, first_prompt_support,
 };
-use x8ai_agents::{LaunchPlan, builtin, plan};
-use x8ai_core::id::IntegrationId;
-use x8ai_core::skill::SkillRef;
+use alike_agents::{LaunchPlan, builtin, plan};
+use alike_core::id::IntegrationId;
+use alike_core::skill::SkillRef;
 
 struct Machine {
     _temp: tempfile::TempDir,
@@ -70,7 +70,7 @@ fn claude_code_and_codex_take_the_task_before_every_other_argument() {
         instructions: "Write a failing test first.".into(),
     };
     let plan = attach_skills(m.plan("claude-code"), &[skill]).unwrap();
-    let plan = attach_mcp(plan, &[x8ai_core::mcp::McpTransportKind::Stdio], &[]).unwrap();
+    let plan = attach_mcp(plan, &[alike_core::mcp::McpTransportKind::Stdio], &[]).unwrap();
     let started = attach_first_prompt(plan, task).unwrap();
     assert_eq!(started.extra_args[0], task);
     assert_eq!(started.extra_args[1], "--append-system-prompt");

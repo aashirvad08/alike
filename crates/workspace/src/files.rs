@@ -1,7 +1,7 @@
 use std::path::Path;
 
+use alike_core::workspace::FileList;
 use ignore::WalkBuilder;
-use x8ai_core::workspace::FileList;
 
 use crate::{Error, Workspace};
 

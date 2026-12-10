@@ -273,7 +273,7 @@ mod tests {
         let addons = with_requirements(["lazyvim", "starship", "nerd-font"]);
         let commands = mac.install_commands(&addons).unwrap();
         let shown: Vec<String> = commands.iter().map(|c| shown(c)).collect();
-        let config = mac.nvim_config("x8ai-lazyvim");
+        let config = mac.nvim_config("alike-lazyvim");
         assert_eq!(
             shown,
             [

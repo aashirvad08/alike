@@ -6,8 +6,8 @@ use std::path::Path;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use x8ai_core::workspace::{EntryKind, FileVersion, WorkspaceEvent};
-use x8ai_workspace::{ConflictReason, Error, Removal, Workspace};
+use alike_core::workspace::{EntryKind, FileVersion, WorkspaceEvent};
+use alike_workspace::{ConflictReason, Error, Removal, Workspace};
 
 /// A workspace in a fresh temporary directory, and a directory next to it that
 /// must stay unreachable.
@@ -172,7 +172,7 @@ fn saving_keeps_permissions_and_leaves_no_temporary_files() {
         .into_iter()
         .map(|e| e.name)
         .collect();
-    assert!(names.iter().all(|n| !n.contains("x8ai-save")), "{names:?}");
+    assert!(names.iter().all(|n| !n.contains("alike-save")), "{names:?}");
 }
 
 #[test]

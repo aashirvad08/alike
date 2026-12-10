@@ -5,8 +5,8 @@
 //! nothing is submitted: the user presses Enter in the agent.
 
 use alacritty_terminal::term::TermMode;
-use x8ai_agents::{AgentSession, SessionState};
-use x8ai_core::agent::AgentSessionId;
+use alike_agents::{AgentSession, SessionState};
+use alike_core::agent::AgentSessionId;
 
 use super::{App, Ask, Dialog, Question};
 use crate::context::{self, MAX_OUTPUT_LINES, Source};

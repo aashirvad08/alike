@@ -9,18 +9,18 @@ use std::process::Command;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use nix::sys::signal::kill;
-use nix::unistd::Pid;
-use x8ai_agents::isolation::Error as IsolationError;
-use x8ai_agents::{
+use alike_agents::isolation::Error as IsolationError;
+use alike_agents::{
     AgentRuntime, Isolation, LaunchPlan, RunError, SessionState, Worktree, authorize, plan,
 };
-use x8ai_core::agent::{AgentDefinition, AgentSessionId, SessionConfiguration};
-use x8ai_core::id::IntegrationId;
-use x8ai_core::terminal::{TerminalExit, TerminalSize};
-use x8ai_git::{FileStatus, Git, Repository};
-use x8ai_pty::{Session, SessionEvents, Sessions};
-use x8ai_workspace::{ApprovalStore, TrustStore};
+use alike_core::agent::{AgentDefinition, AgentSessionId, SessionConfiguration};
+use alike_core::id::IntegrationId;
+use alike_core::terminal::{TerminalExit, TerminalSize};
+use alike_git::{FileStatus, Git, Repository};
+use alike_pty::{Session, SessionEvents, Sessions};
+use alike_workspace::{ApprovalStore, TrustStore};
+use nix::sys::signal::kill;
+use nix::unistd::Pid;
 
 const SIZE: TerminalSize = TerminalSize {
     cols: 100,
@@ -130,7 +130,7 @@ fn fixture() -> Fixture {
         fs::write(&path, FAKE_AGENT).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
     }
-    let isolation_root = base.join("home/.x8ai/worktrees");
+    let isolation_root = base.join("home/.alike/worktrees");
     let (mut trust, _) = TrustStore::load(base.join("data/trusted.json"));
     trust.set(&root, true).unwrap();
     let (approvals, _) = ApprovalStore::load(base.join("data/approvals.json"));
@@ -677,7 +677,7 @@ fn submodules_are_removed_only_when_the_user_says_so() {
     assert_eq!(removal.kept_branch.as_deref(), Some(tree.branch.as_str()));
 }
 
-/// The app and `x8ai` find each other's worktrees, and neither knows which agents
+/// The app and `alike` find each other's worktrees, and neither knows which agents
 /// the other runs.
 #[test]
 fn a_worktree_another_process_runs_an_agent_in_is_left_alone() {

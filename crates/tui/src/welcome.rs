@@ -4,8 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
+use alike_core::workspace::RecentWorkspace;
 use unicode_width::UnicodeWidthStr;
-use x8ai_core::workspace::RecentWorkspace;
 
 /// Longest name the welcome greets.
 pub const MAX_NAME_LENGTH: usize = 40;
@@ -61,12 +61,12 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo {
         name: "/detach",
         usage: "/detach",
-        description: "leave x8ai running in the background",
+        description: "leave alike running in the background",
     },
     CommandInfo {
         name: "/quit",
         usage: "/quit",
-        description: "quit x8ai, ending its shells and agents",
+        description: "quit alike, ending its shells and agents",
     },
 ];
 
@@ -291,7 +291,7 @@ pub fn match_recent<'a>(
 }
 
 /// A typed folder: `~` is the home folder, and a relative path is relative to
-/// where `x8ai` was started, as `cd` would take it.
+/// where `alike` was started, as `cd` would take it.
 pub fn resolve(typed: &str, cwd: &Path, home: &Path) -> PathBuf {
     match typed.strip_prefix('~') {
         Some("") => home.to_owned(),

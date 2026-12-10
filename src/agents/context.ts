@@ -133,7 +133,7 @@ function changesSection(source: ContextSource): string[] {
 /** The context text for the chosen sources and the user's note. */
 export function composeContext(sources: readonly ContextSource[], note: string): string {
   const parts: string[] = [
-    "Context from other agent sessions in this workspace, shared by the user in x8ai Workspace.",
+    "Context from other agent sessions in this workspace, shared by the user in alike.",
     "Use it to continue their work; ask the user if anything is unclear.",
   ];
   for (const source of sources) {

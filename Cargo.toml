@@ -24,17 +24,17 @@ publish = false
 
 [workspace.dependencies]
 # Internal crates
-x8ai-core = { path = "crates/core" }
-x8ai-pty = { path = "crates/pty" }
-x8ai-workspace = { path = "crates/workspace" }
-x8ai-git = { path = "crates/git" }
-x8ai-secrets = { path = "crates/secrets" }
-x8ai-providers = { path = "crates/providers" }
-x8ai-mcp = { path = "crates/mcp" }
-x8ai-skills = { path = "crates/skills" }
-x8ai-catalog = { path = "crates/catalog" }
-x8ai-agents = { path = "crates/agents" }
-x8ai-addons = { path = "crates/addons" }
+alike-core = { path = "crates/core" }
+alike-pty = { path = "crates/pty" }
+alike-workspace = { path = "crates/workspace" }
+alike-git = { path = "crates/git" }
+alike-secrets = { path = "crates/secrets" }
+alike-providers = { path = "crates/providers" }
+alike-mcp = { path = "crates/mcp" }
+alike-skills = { path = "crates/skills" }
+alike-catalog = { path = "crates/catalog" }
+alike-agents = { path = "crates/agents" }
+alike-addons = { path = "crates/addons" }
 
 # Tauri (desktop host). Tauri 3 is alpha; stay on the 2.x stable line.
 tauri = { version = "2.12", features = [] }
@@ -99,7 +99,7 @@ tempfile = "3"
 # do not change the TypeScript shape; review generated diffs when adding new ones.
 ts-rs = { version = "12", features = ["no-serde-warnings"] }
 
-# The terminal host (`x8ai`, crates/tui; see docs/decisions/0020). ratatui draws
+# The terminal host (`alike`, crates/tui; see docs/decisions/0020). ratatui draws
 # the screens, through crossterm, which it re-exports; default features off: no
 # extra widgets or macros.
 ratatui = { version = "0.30", default-features = false, features = ["crossterm", "layout-cache"] }

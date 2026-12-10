@@ -5,7 +5,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use x8ai_workspace::{
+use alike_workspace::{
     Approval, ApprovalStore, ApprovedProvider, MAX_RECENT, RecentWorkspaces, TrustStore,
 };
 
@@ -342,8 +342,8 @@ fn a_project_cannot_approve_agents_for_itself() {
     );
     for name in [
         "agent-approvals.json",
-        ".x8ai/agent-approvals.json",
-        ".x8ai.json",
+        ".alike/agent-approvals.json",
+        ".alike.json",
     ] {
         let path = roots[0].join(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();

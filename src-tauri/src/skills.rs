@@ -1,4 +1,4 @@
-//! Skill commands: the IPC face of `x8ai-skills` (docs/catalog.md).
+//! Skill commands: the IPC face of `alike-skills` (docs/catalog.md).
 //!
 //! The webview can list skills, and add, change and remove the user's own. Built-in
 //! skills are read-only. A skill is text: nothing here runs, reads a secret, or
@@ -8,15 +8,15 @@
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-use tauri::{AppHandle, Manager};
-use x8ai_agents::adapter;
-use x8ai_core::agent::AgentDefinition;
-use x8ai_core::error::{CommandError, ErrorCode};
-use x8ai_core::mcp::McpAgentSupport;
-use x8ai_core::skill::{
+use alike_agents::adapter;
+use alike_core::agent::AgentDefinition;
+use alike_core::error::{CommandError, ErrorCode};
+use alike_core::mcp::McpAgentSupport;
+use alike_core::skill::{
     SessionSkill, SessionSkillState, Skill, SkillInput, SkillList, SkillRef, SkillStatus,
 };
-use x8ai_skills::SkillRegistry;
+use alike_skills::SkillRegistry;
+use tauri::{AppHandle, Manager};
 
 use crate::workspace::Workspaces;
 
@@ -40,8 +40,8 @@ impl Skills {
     pub(crate) fn skills(&self) -> Vec<Skill> {
         lock(&self.registry)
             .as_mut()
-            .map_or_else(x8ai_skills::builtin, |registry| {
-                // As the file is now: `x8ai` changes it too.
+            .map_or_else(alike_skills::builtin, |registry| {
+                // As the file is now: `alike` changes it too.
                 registry.reload();
                 registry.skills()
             })
@@ -98,7 +98,7 @@ impl Skills {
 
     fn with_registry<T>(
         &self,
-        f: impl FnOnce(&mut SkillRegistry) -> Result<T, x8ai_skills::Error>,
+        f: impl FnOnce(&mut SkillRegistry) -> Result<T, alike_skills::Error>,
     ) -> Result<T, CommandError> {
         let mut registry = lock(&self.registry);
         let registry = registry.as_mut().ok_or_else(|| {
@@ -143,8 +143,8 @@ pub fn skill_remove(id: String, app: AppHandle) -> Result<(), CommandError> {
         .with_registry(|r| r.remove(&id).map(|_| ()))
 }
 
-fn skill_error(error: x8ai_skills::Error) -> CommandError {
-    use x8ai_skills::Error;
+fn skill_error(error: alike_skills::Error) -> CommandError {
+    use alike_skills::Error;
     let code = match &error {
         Error::Invalid(_) | Error::NoWorkspace | Error::Full | Error::NotSessionScoped(_) => {
             ErrorCode::InvalidInput
@@ -162,13 +162,15 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 #[cfg(test)]
 mod tests {
-    use x8ai_core::mcp::McpScopeKind;
+    use alike_core::mcp::McpScopeKind;
 
     use super::*;
 
     fn registry(name: &str) -> (Skills, std::path::PathBuf) {
-        let temp =
-            std::env::temp_dir().join(format!("x8ai-skills-desktop-{name}-{}", std::process::id()));
+        let temp = std::env::temp_dir().join(format!(
+            "alike-skills-desktop-{name}-{}",
+            std::process::id()
+        ));
         let skills = Skills::default();
         *lock(&skills.registry) = Some(SkillRegistry::load(temp.join("skills.json")).0);
         (skills, temp)
@@ -185,7 +187,7 @@ mod tests {
             scope: McpScopeKind::Session,
         };
         let mine = skills.with_registry(|r| r.add(&input, None)).unwrap();
-        let builtin = x8ai_skills::builtin().remove(0);
+        let builtin = alike_skills::builtin().remove(0);
         let recorded = vec![builtin.reference(), mine.reference()];
         let states = |s: &Skills| {
             s.session_skills(&recorded)
@@ -232,7 +234,7 @@ mod tests {
     #[test]
     fn only_agents_whose_adapter_takes_skills_are_offered_them() {
         let (skills, temp) = registry("support");
-        let statuses = skills.statuses(&x8ai_agents::builtin());
+        let statuses = skills.statuses(&alike_agents::builtin());
         assert!(!statuses.is_empty());
         for status in &statuses {
             let supported = status

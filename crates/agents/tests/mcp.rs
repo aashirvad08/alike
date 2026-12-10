@@ -8,17 +8,17 @@ use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use x8ai_agents::adapter::{
+use alike_agents::adapter::{
     AgentMcpServer, AgentMcpTransport, ConfigureError, attach_mcp, configure, mcp_support,
 };
-use x8ai_agents::{AgentRuntime, LaunchPlan, RunError, authorize, builtin, plan};
-use x8ai_core::agent::AgentDefinition;
-use x8ai_core::id::IntegrationId;
-use x8ai_core::mcp::McpTransportKind;
-use x8ai_core::terminal::{TerminalExit, TerminalSize};
-use x8ai_pty::{SessionEvents, Sessions};
-use x8ai_secrets::SecretValue;
-use x8ai_workspace::{ApprovalStore, TrustStore};
+use alike_agents::{AgentRuntime, LaunchPlan, RunError, authorize, builtin, plan};
+use alike_core::agent::AgentDefinition;
+use alike_core::id::IntegrationId;
+use alike_core::mcp::McpTransportKind;
+use alike_core::terminal::{TerminalExit, TerminalSize};
+use alike_pty::{SessionEvents, Sessions};
+use alike_secrets::SecretValue;
+use alike_workspace::{ApprovalStore, TrustStore};
 
 const BOTH: &[McpTransportKind] = &[McpTransportKind::Stdio, McpTransportKind::StreamableHttp];
 
@@ -36,10 +36,10 @@ fn stdio(server: &str) -> AgentMcpServer {
     AgentMcpServer {
         id: id(server),
         transport: AgentMcpTransport::Stdio {
-            command: PathBuf::from("/Applications/x8ai Workspace.app/Contents/MacOS/x8ai-desktop"),
+            command: PathBuf::from("/Applications/alike.app/Contents/MacOS/alike-desktop"),
             args: vec![
                 "--mcp-bridge".into(),
-                format!("/Users/me/.x8ai/mcp/1-abcdef01/{server}.sock"),
+                format!("/Users/me/.alike/mcp/1-abcdef01/{server}.sock"),
             ],
         },
     }
@@ -122,12 +122,12 @@ fn claude_code_gets_its_servers_through_mcp_config_for_this_session_only() {
     assert_eq!(
         config,
         serde_json::json!({ "mcpServers": {
-            "x8ai-github": {
+            "alike-github": {
                 "type": "stdio",
-                "command": "/Applications/x8ai Workspace.app/Contents/MacOS/x8ai-desktop",
-                "args": ["--mcp-bridge", "/Users/me/.x8ai/mcp/1-abcdef01/github.sock"]
+                "command": "/Applications/alike.app/Contents/MacOS/alike-desktop",
+                "args": ["--mcp-bridge", "/Users/me/.alike/mcp/1-abcdef01/github.sock"]
             },
-            "x8ai-docs": { "type": "http", "url": "https://mcp.example.com/mcp" }
+            "alike-docs": { "type": "http", "url": "https://mcp.example.com/mcp" }
         }})
     );
     // Nothing else changes: the environment, the approved arguments.
@@ -141,11 +141,11 @@ fn claude_code_gets_its_servers_through_mcp_config_for_this_session_only() {
 #[test]
 fn claude_code_gets_the_model_and_the_servers_together() {
     let m = machine();
-    let provider = x8ai_providers::builtin()
+    let provider = alike_providers::builtin()
         .into_iter()
         .find(|p| p.id.as_str() == "anthropic")
         .unwrap();
-    let key = SecretValue::new("sk-x8ai-test-invalid-0000").unwrap();
+    let key = SecretValue::new("sk-alike-test-invalid-0000").unwrap();
     let configured = configure(
         m.plan("claude-code"),
         &provider,
@@ -176,29 +176,29 @@ fn opencode_gets_its_servers_in_the_inline_configuration_it_already_has() {
     let config: serde_json::Value =
         serde_json::from_str(var(&plan, "OPENCODE_CONFIG_CONTENT").unwrap()).unwrap();
     assert_eq!(
-        config["mcp"]["x8ai-github"],
+        config["mcp"]["alike-github"],
         serde_json::json!({
             "type": "local",
             "command": [
-                "/Applications/x8ai Workspace.app/Contents/MacOS/x8ai-desktop",
+                "/Applications/alike.app/Contents/MacOS/alike-desktop",
                 "--mcp-bridge",
-                "/Users/me/.x8ai/mcp/1-abcdef01/github.sock"
+                "/Users/me/.alike/mcp/1-abcdef01/github.sock"
             ],
             "enabled": true
         })
     );
     assert_eq!(
-        config["mcp"]["x8ai-docs"],
+        config["mcp"]["alike-docs"],
         serde_json::json!({ "type": "remote", "url": "https://mcp.example.com/mcp", "enabled": true })
     );
     assert!(plan.extra_args.is_empty());
 
     // With the app's provider configuration: merged into it.
-    let provider = x8ai_providers::builtin()
+    let provider = alike_providers::builtin()
         .into_iter()
         .find(|p| p.id.as_str() == "openrouter")
         .unwrap();
-    let key = SecretValue::new("sk-x8ai-test-invalid-0000").unwrap();
+    let key = SecretValue::new("sk-alike-test-invalid-0000").unwrap();
     let configured = configure(
         m.plan("opencode"),
         &provider,
@@ -210,10 +210,10 @@ fn opencode_gets_its_servers_in_the_inline_configuration_it_already_has() {
     let config: serde_json::Value =
         serde_json::from_str(var(&plan, "OPENCODE_CONFIG_CONTENT").unwrap()).unwrap();
     assert_eq!(config["model"], "openrouter/anthropic/claude-sonnet-5");
-    assert!(config["mcp"]["x8ai-github"].is_object());
+    assert!(config["mcp"]["alike-github"].is_object());
     assert_eq!(
         var(&plan, "OPENROUTER_API_KEY"),
-        Some("sk-x8ai-test-invalid-0000")
+        Some("sk-alike-test-invalid-0000")
     );
 
     // With the shell's own inline configuration: merged too, the user's servers kept.
@@ -226,7 +226,7 @@ fn opencode_gets_its_servers_in_the_inline_configuration_it_already_has() {
     let config: serde_json::Value =
         serde_json::from_str(var(&plan, "OPENCODE_CONFIG_CONTENT").unwrap()).unwrap();
     assert_eq!(config["model"], "anthropic/claude-haiku-4-5");
-    assert!(config["mcp"]["mine"].is_object() && config["mcp"]["x8ai-github"].is_object());
+    assert!(config["mcp"]["mine"].is_object() && config["mcp"]["alike-github"].is_object());
     assert_eq!(
         plan.env
             .iter()
@@ -344,7 +344,7 @@ fn a_session_keeps_its_servers_and_nothing_global_is_written() {
     recorder.wait();
     let args = fs::read_to_string(m.root.join("home/agent-args")).unwrap();
     assert!(
-        args.contains("--mcp-config") && args.contains("x8ai-github"),
+        args.contains("--mcp-config") && args.contains("alike-github"),
         "{args}"
     );
     // Nothing global: the agent's home has only what the fake agent itself wrote.
@@ -412,9 +412,9 @@ fn a_worktree_remembers_its_sessions_servers_by_id_only() {
     git(&["init", "-q"]);
     git(&["add", "."]);
     git(&["commit", "-qm", "start"]);
-    let git_cli = x8ai_git::Git::new(PathBuf::from("/usr/bin/git"), &m.shell());
+    let git_cli = alike_git::Git::new(PathBuf::from("/usr/bin/git"), &m.shell());
     let repo = git_cli.repository(&repo_dir).unwrap().unwrap();
-    let isolation = x8ai_agents::Isolation::new(m.root.join("home/.x8ai/worktrees"));
+    let isolation = alike_agents::Isolation::new(m.root.join("home/.alike/worktrees"));
     let worktree = isolation
         .create(
             &git_cli,

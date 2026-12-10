@@ -1,4 +1,4 @@
-//! Native host for x8ai Workspace.
+//! Native host for alike.
 //!
 //! This crate is the only one that knows about Tauri. It owns the window and menu,
 //! registers the IPC commands the webview may call, and holds native state:
@@ -63,7 +63,7 @@ pub fn run() {
             if let Err(reason) = macos::intercept_termination(app.handle()) {
                 // Quit from the Dock or logout then skips the unsaved-changes
                 // question; everything else still works.
-                eprintln!("x8ai: cannot intercept system quit: {reason}");
+                eprintln!("alike: cannot intercept system quit: {reason}");
             }
             Ok(())
         })
@@ -160,7 +160,7 @@ pub fn run() {
             workspace::workspace_list_files,
         ])
         .build(tauri::generate_context!())
-        .expect("failed to start the x8ai Workspace host")
+        .expect("failed to start the alike host")
         .run(|app, event| {
             if let RunEvent::Exit = event {
                 app.state::<Terminals>().shutdown();

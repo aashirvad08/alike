@@ -7,22 +7,22 @@
 
 use std::path::{Path, PathBuf};
 
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use x8ai_addons::{ADDONS, Need};
-use x8ai_agents::adapter;
-use x8ai_agents::environment::var;
-use x8ai_core::addon::{AddonGroup, AddonReach};
-use x8ai_core::catalog::{CatalogDetails, CatalogItemType, CatalogStatus};
-use x8ai_core::id::IntegrationId;
-use x8ai_core::mcp::{
+use alike_addons::{ADDONS, Need};
+use alike_agents::adapter;
+use alike_agents::environment::var;
+use alike_core::addon::{AddonGroup, AddonReach};
+use alike_core::catalog::{CatalogDetails, CatalogItemType, CatalogStatus};
+use alike_core::id::IntegrationId;
+use alike_core::mcp::{
     McpEnvSource, McpEnvVar, McpScope, McpScopeKind, McpServerInput, McpServerTransport,
     McpTransportKind,
 };
-use x8ai_core::model::{
+use alike_core::model::{
     CredentialState, LocalAvailability, ModelSelection, ModelSource, ProviderAuth, ProviderKind,
 };
-use x8ai_core::skill::{SkillInput, SkillScope, SkillSource};
-use x8ai_pty::{Environment, Program};
+use alike_core::skill::{SkillInput, SkillScope, SkillSource};
+use alike_pty::{Environment, Program};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::{App, Ask, Msg, Question};
 use crate::dialog::{
@@ -39,7 +39,7 @@ pub struct Draft {
     pub model: Option<ModelSelection>,
     pub mcp: Vec<IntegrationId>,
     pub skills: Vec<IntegrationId>,
-    /// It gets `x8ai`'s own MCP server, to start agents (ADR 0026), and where
+    /// It gets `alike`'s own MCP server, to start agents (ADR 0026), and where
     /// they open (ADR 0028).
     pub workers: Option<crate::workers::Place>,
 }
@@ -198,11 +198,11 @@ impl App {
             .iter()
             .map(|d| {
                 let spaces = &mut self.spaces;
-                let planned = x8ai_agents::plan(d, self.agents.env(), &root);
+                let planned = alike_agents::plan(d, self.agents.env(), &root);
                 let approved = planned.as_ref().is_ok_and(|p| {
                     self.current.root.is_some() && spaces.is_approved_for_any_provider(p)
                 });
-                let mut status = x8ai_agents::status(
+                let mut status = alike_agents::status(
                     d,
                     self.agents.env(),
                     &root,
@@ -216,9 +216,9 @@ impl App {
         let path = self.path();
         let mcp = self.services.mcp_statuses(path.as_deref(), &definitions);
         let skills = self.services.skill_statuses(&definitions);
-        let catalog = x8ai_catalog::assemble(
-            &x8ai_catalog::Metadata::builtin(),
-            &x8ai_catalog::Facts {
+        let catalog = alike_catalog::assemble(
+            &alike_catalog::Metadata::builtin(),
+            &alike_catalog::Facts {
                 agents: &agents,
                 providers: &providers,
                 mcp: &mcp,
@@ -292,8 +292,8 @@ impl App {
     }
 
     /// What is on this Mac, from the `PATH` agents and terminals get.
-    pub(super) fn mac(&self) -> x8ai_addons::Mac {
-        x8ai_addons::Mac {
+    pub(super) fn mac(&self) -> alike_addons::Mac {
+        alike_addons::Mac {
             home: self.spaces.home().to_owned(),
             path: self.path(),
             config_home: var(self.agents.env(), "XDG_CONFIG_HOME").map(str::to_owned),
@@ -314,9 +314,9 @@ impl App {
         };
         let mac = self.mac();
         let trusted = self.addons_trusted(root.as_deref());
-        let zsh = x8ai_addons::is_zsh(&x8ai_pty::user_shell());
+        let zsh = alike_addons::is_zsh(&alike_pty::user_shell());
         let startup = if zsh {
-            x8ai_addons::startup_text(self.spaces.home())
+            alike_addons::startup_text(self.spaces.home())
         } else {
             String::new()
         };
@@ -336,7 +336,7 @@ impl App {
                 items.push(Item::Blank);
             }
             items.push(Item::Heading(heading.to_owned()));
-            for addon in x8ai_addons::ADDONS.iter().filter(|a| a.group == group) {
+            for addon in alike_addons::ADDONS.iter().filter(|a| a.group == group) {
                 let installed = mac.installed(addon);
                 let added = space.addons.iter().any(|a| a == addon.id);
                 let off = space.off.iter().any(|a| a == addon.id);
@@ -369,7 +369,7 @@ impl App {
                 } else {
                     ("Enter installs it".to_owned(), Tone::Muted)
                 };
-                if zsh && x8ai_addons::in_your_shell(addon, &startup) {
+                if zsh && alike_addons::in_your_shell(addon, &startup) {
                     detail.push_str(" · already in your shell");
                 }
                 items.push(Item::Row {
@@ -712,7 +712,7 @@ impl App {
 
     fn addons_key(&mut self, key: KeyEvent, selected: Option<ListKey>) {
         let addon = match selected {
-            Some(ListKey::Addon(id)) => x8ai_addons::find(id),
+            Some(ListKey::Addon(id)) => alike_addons::find(id),
             _ => None,
         };
         let root = self.current.root.clone();
@@ -741,7 +741,7 @@ impl App {
                     self.remove_addon(addon, root.as_deref());
                     return;
                 }
-                let set = x8ai_addons::with_requirements([addon.id]);
+                let set = alike_addons::with_requirements([addon.id]);
                 let ids: Vec<&'static str> = set.iter().map(|a| a.id).collect();
                 let commands = match self.mac().install_commands(&set) {
                     Ok(commands) => commands,
@@ -767,7 +767,7 @@ impl App {
                 lines.extend(
                     commands
                         .iter()
-                        .map(|c| format!("    {}", x8ai_addons::shown(c))),
+                        .map(|c| format!("    {}", alike_addons::shown(c))),
                 );
                 lines.push(format!(
                     "Homebrew downloads it from its own sources. Then it is added to {}.",
@@ -781,7 +781,7 @@ impl App {
                         addons: ids,
                         root,
                         name: addon.name.to_owned(),
-                        script: x8ai_addons::install_script(&commands),
+                        script: alike_addons::install_script(&commands),
                     },
                 });
             }
@@ -803,7 +803,7 @@ impl App {
     }
 
     /// Takes `addon` out of the space of `root`.
-    fn remove_addon(&mut self, addon: &x8ai_addons::Addon, root: Option<&Path>) {
+    fn remove_addon(&mut self, addon: &alike_addons::Addon, root: Option<&Path>) {
         match self.spaces.remove_addon(root, addon.id) {
             Ok(_) => self.say(format!(
                 "{} is removed from {}. New terminals here start without it.",
@@ -817,8 +817,8 @@ impl App {
     /// Turns a program for the whole Mac off in the space of `root` only, or
     /// on again. New shells there get a stand-in that says it is off; only
     /// zsh's startup files can put it first on the PATH.
-    fn turn_off(&mut self, addon: &x8ai_addons::Addon, root: Option<&Path>, off: bool) {
-        if off && !x8ai_addons::is_zsh(&x8ai_pty::user_shell()) {
+    fn turn_off(&mut self, addon: &alike_addons::Addon, root: Option<&Path>, off: bool) {
+        if off && !alike_addons::is_zsh(&alike_pty::user_shell()) {
             self.complain(format!(
                 "{} can be turned off in one space only when your shell is zsh.",
                 addon.name
@@ -1106,7 +1106,7 @@ impl App {
         let mac = self.mac();
         let all = addons
             .iter()
-            .filter_map(|id| x8ai_addons::find(id))
+            .filter_map(|id| alike_addons::find(id))
             .all(|a| mac.installed(a));
         if !all {
             self.complain(format!("{name} is still not found after its install."));
@@ -1322,7 +1322,7 @@ impl App {
 }
 
 /// The form that adds an MCP server, or changes `server`.
-fn mcp_form(server: Option<&x8ai_core::mcp::McpServer>) -> Form {
+fn mcp_form(server: Option<&alike_core::mcp::McpServer>) -> Form {
     let (transport, target, args) = match server.map(|s| &s.transport) {
         Some(McpServerTransport::Stdio { command, args }) => (0, command.clone(), join_args(args)),
         Some(McpServerTransport::StreamableHttp { url }) => (1, url.clone(), String::new()),
@@ -1397,7 +1397,7 @@ fn mcp_form(server: Option<&x8ai_core::mcp::McpServer>) -> Form {
 /// description, whether it is on) stays as `editing` has it.
 fn mcp_input(
     form: &Form,
-    editing: Option<&x8ai_core::mcp::McpServer>,
+    editing: Option<&alike_core::mcp::McpServer>,
 ) -> Result<McpServerInput, String> {
     let target = form.value("Command or URL").trim().to_owned();
     let transport = if form.chosen("Transport") == 0 {
@@ -1461,7 +1461,7 @@ fn secret_form(server: &str, id: &str, variable: &str) -> Form {
 }
 
 /// The form that writes a skill, or changes `skill`.
-fn skill_form(skill: Option<&x8ai_core::skill::Skill>, folder: bool) -> Form {
+fn skill_form(skill: Option<&alike_core::skill::Skill>, folder: bool) -> Form {
     let scope = skill.map_or(0, |s| match s.scope {
         SkillScope::Session => 0,
         SkillScope::Workspace { .. } => 1,
@@ -1505,7 +1505,7 @@ fn skill_form(skill: Option<&x8ai_core::skill::Skill>, folder: bool) -> Form {
 
 #[cfg(test)]
 mod tests {
-    use x8ai_core::skill::Skill;
+    use alike_core::skill::Skill;
 
     use super::*;
     use crate::spaces::Spaces;

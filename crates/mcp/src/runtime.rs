@@ -8,7 +8,7 @@
 //! the server and connects it.
 //!
 //! ```text
-//!  agent ──spawns──▶ bridge ⇄ ~/.x8ai/mcp/<session>/<n>.sock ⇄ app ──spawns──▶ server
+//!  agent ──spawns──▶ bridge ⇄ ~/.alike/mcp/<session>/<n>.sock ⇄ app ──spawns──▶ server
 //! ```
 //!
 //! - A server starts only when the session's agent connects: nothing runs at
@@ -22,7 +22,7 @@
 //!   was stopped, its terminal closed, its workspace closed or lost trust), and
 //!   when the app quits: every server's process group is killed and the sockets
 //!   are removed.
-//! - A run may also have `x8ai`'s own server (`BuiltIn`, ADR 0026), answered in
+//! - A run may also have `alike`'s own server (`BuiltIn`, ADR 0026), answered in
 //!   this process on a socket of its own, with the same checks: only the
 //!   session's agent, one connection at a time, ending with the run.
 
@@ -39,16 +39,16 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use alike_core::id::IntegrationId;
+use alike_core::mcp::McpServerState;
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
-use x8ai_core::id::IntegrationId;
-use x8ai_core::mcp::McpServerState;
 
 use crate::approvals::{Approvals, MaterialTransport};
 use crate::builtin::{self, Tools};
 use crate::environment::ServerEnvironment;
 use crate::session::{Authorized, Denied, Prepared};
-use x8ai_workspace::TrustStore;
+use alike_workspace::TrustStore;
 
 /// Longest socket path the platforms accept, with room to spare.
 const MAX_SOCKET_PATH: usize = 100;
@@ -112,7 +112,7 @@ impl Launch {
     }
 }
 
-/// `x8ai`'s own server for a run, allowed in its folder. Only
+/// `alike`'s own server for a run, allowed in its folder. Only
 /// [`BuiltIn::authorize`] makes one.
 pub struct BuiltIn {
     id: IntegrationId,
@@ -218,7 +218,7 @@ struct SlotInner {
 }
 
 impl McpRuntime {
-    /// Sockets go in `dir` (`~/.x8ai/mcp`), a directory of the app.
+    /// Sockets go in `dir` (`~/.alike/mcp`), a directory of the app.
     pub fn new(dir: PathBuf, limits: Limits) -> Self {
         Self {
             dir,
@@ -256,7 +256,7 @@ impl McpRuntime {
         self.start_with(session, authorized, launches, None)
     }
 
-    /// As [`start`](Self::start), with `x8ai`'s own server too, if given: one
+    /// As [`start`](Self::start), with `alike`'s own server too, if given: one
     /// more socket, answered here, last of the endpoints.
     pub fn start_with(
         &self,
@@ -561,7 +561,7 @@ fn from_agent(run: &Run, stream: &UnixStream) -> bool {
         && !run.stopping.load(Ordering::SeqCst)
 }
 
-/// One connection from the agent to `x8ai`'s own server: checked, then
+/// One connection from the agent to `alike`'s own server: checked, then
 /// answered here until the agent hangs up or the run ends.
 fn serve_built_in(run: &Run, slot: &BuiltInSlot, stream: UnixStream) {
     if stream.set_nonblocking(false).is_err() || !from_agent(run, &stream) {
@@ -784,7 +784,7 @@ fn serve(run: &Run, slot: &Arc<Slot>, stream: UnixStream) {
     let _ = killpg(Pid::from_raw(group), Signal::SIGKILL);
     let _ = stream.shutdown(Shutdown::Both);
 
-    // Ended by x8ai: the run stops, or the agent has gone from it.
+    // Ended by alike: the run stops, or the agent has gone from it.
     let stopping = run.stopping.load(Ordering::SeqCst) || signalled > 0;
     let last_line = || {
         let tail = String::from_utf8_lossy(&lock(&tail)).into_owned();

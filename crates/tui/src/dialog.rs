@@ -2,9 +2,9 @@
 //! choice) and pickers (one of a list, or several). What a dialog is for is
 //! the app's business (`app/panels.rs`); this is how it is typed into.
 
+use alike_core::id::IntegrationId;
+use alike_core::model::ModelSelection;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use x8ai_core::id::IntegrationId;
-use x8ai_core::model::ModelSelection;
 
 use crate::welcome::Line;
 

@@ -1,5 +1,5 @@
 {
-  "name": "x8ai-workspace",
+  "name": "alike",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.21.0",
@@ -12,7 +12,7 @@
     "typecheck": "tsc -b",
     "test": "vitest run",
     "tauri": "tauri",
-    "contracts": "cargo test -p x8ai-core --quiet export_bindings",
+    "contracts": "cargo test -p alike-core --quiet export_bindings",
     "check": "pnpm typecheck && pnpm test && cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace"
   },
   "dependencies": {

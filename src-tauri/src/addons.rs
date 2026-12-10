@@ -1,7 +1,7 @@
-//! Add-on and space commands (ADR 0019): the IPC face of `x8ai-addons`.
+//! Add-on and space commands (ADR 0019): the IPC face of `alike-addons`.
 //!
 //! The webview names add-ons and spaces by id only. What an add-on installs and
-//! runs is defined in `x8ai-addons`, never sent by the webview. Installing asks
+//! runs is defined in `alike-addons`, never sent by the webview. Installing asks
 //! first in a native dialog that shows the exact commands, which the webview
 //! cannot answer; the install then runs once, in a terminal the user watches.
 //! A space's terminals start with its add-ons (`terminal_env`); other spaces'
@@ -12,16 +12,16 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
+use alike_addons::{ADDONS, Addon, Mac, install_script, shown, with_requirements};
+use alike_agents::environment::var;
+use alike_core::addon::{AddonAddResult, AddonList, AddonReach, AddonStatus, SpaceInfo};
+use alike_core::error::{CommandError, ErrorCode};
+use alike_core::terminal::{TerminalExit, TerminalInfo, TerminalSize};
+use alike_pty::{Environment, Program, Session, SessionEvents};
+use alike_workspace::{Space, is_space_id};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
-use x8ai_addons::{ADDONS, Addon, Mac, install_script, shown, with_requirements};
-use x8ai_agents::environment::var;
-use x8ai_core::addon::{AddonAddResult, AddonList, AddonReach, AddonStatus, SpaceInfo};
-use x8ai_core::error::{CommandError, ErrorCode};
-use x8ai_core::terminal::{TerminalExit, TerminalInfo, TerminalSize};
-use x8ai_pty::{Environment, Program, Session, SessionEvents};
-use x8ai_workspace::{Space, is_space_id};
 
 use crate::agents::{Agents, home};
 use crate::terminal::{ChannelEvents, Terminals, command_error, info};
@@ -69,7 +69,7 @@ fn mac(app: &AppHandle, refresh: bool) -> Mac {
 }
 
 fn zsh() -> bool {
-    x8ai_addons::is_zsh(&x8ai_pty::user_shell())
+    alike_addons::is_zsh(&alike_pty::user_shell())
 }
 
 /// Whether an add-on of `space` is on in its new terminals.
@@ -104,7 +104,7 @@ fn list(app: &AppHandle, refresh: bool) -> Result<AddonList, CommandError> {
     let trusted = trusted(&workspaces, root.as_deref());
     let zsh = zsh();
     let startup = if zsh {
-        x8ai_addons::startup_text(&home())
+        alike_addons::startup_text(&home())
     } else {
         String::new()
     };
@@ -124,8 +124,8 @@ fn list(app: &AppHandle, refresh: bool) -> Result<AddonList, CommandError> {
                 installed,
                 added,
                 needs_trust: addon.needs_trust,
-                active: added && x8ai_addons::active(addon, &mac, trusted, zsh),
-                in_your_shell: zsh && x8ai_addons::in_your_shell(addon, &startup),
+                active: added && alike_addons::active(addon, &mac, trusted, zsh),
+                in_your_shell: zsh && alike_addons::in_your_shell(addon, &startup),
                 install: if installed {
                     Vec::new()
                 } else {
@@ -139,7 +139,7 @@ fn list(app: &AppHandle, refresh: bool) -> Result<AddonList, CommandError> {
     Ok(AddonList {
         space: space_info(&space),
         homebrew: mac.brew().is_some(),
-        shell: x8ai_pty::user_shell(),
+        shell: alike_pty::user_shell(),
         shell_supported: zsh,
         addons,
     })
@@ -175,7 +175,7 @@ pub async fn addon_add(
     window: WebviewWindow,
     app: AppHandle,
 ) -> Result<AddonAddResult, CommandError> {
-    let addon = x8ai_addons::find(&id).ok_or_else(|| unknown(&id))?;
+    let addon = alike_addons::find(&id).ok_or_else(|| unknown(&id))?;
     let (space, commands) = blocking(&app, move |app| {
         let workspaces = app.state::<Workspaces>();
         let space = workspaces.space(workspaces.root().as_deref())?;
@@ -308,7 +308,7 @@ impl SessionEvents for InstallEvents {
                 .pending
                 .addons
                 .iter()
-                .filter_map(|id| x8ai_addons::find(id))
+                .filter_map(|id| alike_addons::find(id))
                 .collect();
             if addons.iter().all(|a| mac.installed(a)) {
                 let ids: Vec<&str> = addons.iter().map(|a| a.id).collect();
@@ -331,7 +331,7 @@ impl SessionEvents for InstallEvents {
 /// may use it.
 #[tauri::command]
 pub async fn addon_remove(id: String, app: AppHandle) -> Result<AddonList, CommandError> {
-    x8ai_addons::find(&id).ok_or_else(|| unknown(&id))?;
+    alike_addons::find(&id).ok_or_else(|| unknown(&id))?;
     blocking(&app, move |app| {
         let workspaces = app.state::<Workspaces>();
         workspaces.remove_addon(workspaces.root().as_deref(), &id)?;
@@ -396,7 +396,7 @@ pub(crate) fn terminal_env(app: &AppHandle, root: Option<&Path>) -> Vec<(String,
             return Vec::new();
         }
     };
-    let only_id = || vec![("X8AI_SPACE".to_owned(), space.id.clone())];
+    let only_id = || vec![("ALIKE_SPACE".to_owned(), space.id.clone())];
     // Only a space with add-ons, or programs turned off, needs what is on the Mac.
     if space.addons.is_empty() && space.off.is_empty() {
         return only_id();
@@ -405,8 +405,8 @@ pub(crate) fn terminal_env(app: &AppHandle, root: Option<&Path>) -> Vec<(String,
         return only_id();
     };
     let title = format!("{} ({})", space_info(&space).name, space.id);
-    let (env, problem) = x8ai_addons::terminal_env(
-        &x8ai_addons::SpaceTerminal {
+    let (env, problem) = alike_addons::terminal_env(
+        &alike_addons::SpaceTerminal {
             id: &space.id,
             title: &title,
             addons: &space.addons,

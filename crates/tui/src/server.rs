@@ -1,13 +1,13 @@
-//! The background `x8ai` (ADR 0024). It holds the spaces, their shells and
+//! The background `alike` (ADR 0024). It holds the spaces, their shells and
 //! agents, and draws for the one terminal attached to it (`client.rs`). It
 //! outlives that terminal: closing it, or Ctrl-g d, leaves everything running,
-//! and the next `x8ai` attaches again, from any terminal.
+//! and the next `alike` attaches again, from any terminal.
 //!
-//! It is the `x8ai` binary, started by the first `x8ai` with [`FLAG`], in a
+//! It is the `alike` binary, started by the first `alike` with [`FLAG`], in a
 //! session of its own so no terminal's hangup reaches it. One runs per user:
-//! it holds a lock in `~/.x8ai/server/`, a folder only the user can open,
+//! it holds a lock in `~/.alike/server/`, a folder only the user can open,
 //! listens on a socket there, and talks only to the user's own processes. It
-//! ends when the user quits, when `x8ai --stop` asks, or once no terminal is
+//! ends when the user quits, when `alike --stop` asks, or once no terminal is
 //! attached and no space has anything open.
 
 use std::fs::{self, DirBuilder, File, OpenOptions, Permissions};
@@ -34,7 +34,7 @@ use crate::spaces::{self, Spaces};
 use crate::ui;
 use crate::wire::{self, Exit, Hello, PROTOCOL, ToClient, ToServer};
 
-/// The argument that starts the background `x8ai`. Not for users: `x8ai`
+/// The argument that starts the background `alike`. Not for users: `alike`
 /// starts it when none runs.
 pub const FLAG: &str = "--server";
 
@@ -43,7 +43,7 @@ pub const FLAG: &str = "--server";
 const FRAME_BUDGET: Duration = Duration::from_millis(16);
 
 /// How long it stays with nothing open and no terminal attached: long enough
-/// for the `x8ai` that started it to attach, or for the user to come back.
+/// for the `alike` that started it to attach, or for the user to come back.
 const LINGER: Duration = Duration::from_secs(10);
 
 /// Draws waiting for a terminal that reads slowly. When they are all waiting,
@@ -53,7 +53,7 @@ const QUEUE: usize = 64;
 /// How long a terminal may take to read what was sent before it is let go.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Where the background `x8ai` keeps its socket, lock, process id and log.
+/// Where the background `alike` keeps its socket, lock, process id and log.
 pub struct Paths {
     pub dir: PathBuf,
     pub socket: PathBuf,
@@ -64,9 +64,9 @@ pub struct Paths {
 
 impl Paths {
     pub fn new(home: &Path) -> Self {
-        let dir = home.join(".x8ai").join("server");
+        let dir = home.join(".alike").join("server");
         Self {
-            socket: dir.join("x8ai.sock"),
+            socket: dir.join("alike.sock"),
             lock: dir.join("lock"),
             pid: dir.join("pid"),
             log: dir.join("log"),
@@ -94,7 +94,7 @@ impl Paths {
         Ok(())
     }
 
-    /// The background `x8ai`'s process id, if one runs: whoever holds the lock.
+    /// The background `alike`'s process id, if one runs: whoever holds the lock.
     pub fn running(&self) -> io::Result<Option<Pid>> {
         let file = match File::open(&self.lock) {
             Ok(file) => file,
@@ -107,14 +107,14 @@ impl Paths {
                 let pid = fs::read_to_string(&self.pid)
                     .ok()
                     .and_then(|text| text.trim().parse::<i32>().ok())
-                    .ok_or_else(|| io::Error::other("x8ai is starting: try again"))?;
+                    .ok_or_else(|| io::Error::other("alike is starting: try again"))?;
                 Ok(Some(Pid::from_raw(pid)))
             }
             Err((_, errno)) => Err(errno.into()),
         }
     }
 
-    /// Takes the lock, or `None` when another background `x8ai` holds it.
+    /// Takes the lock, or `None` when another background `alike` holds it.
     fn lock(&self) -> io::Result<Option<Flock<File>>> {
         let file = OpenOptions::new()
             .create(true)
@@ -141,7 +141,7 @@ pub enum ClientEvent {
     Gone(ClientId),
 }
 
-/// `x8ai --server`: runs until the user quits, `x8ai --stop` asks, or nothing
+/// `alike --server`: runs until the user quits, `alike --stop` asks, or nothing
 /// is left to keep.
 pub fn serve() -> ExitCode {
     // A session of its own: the terminal that started it can close.
@@ -149,7 +149,7 @@ pub fn serve() -> ExitCode {
     let home = std::env::home_dir().unwrap_or_else(|| "/".into());
     let paths = Paths::new(&home);
     if let Err(error) = paths.make() {
-        eprintln!("x8ai: {}: {error}", paths.dir.display());
+        eprintln!("alike: {}: {error}", paths.dir.display());
         return ExitCode::FAILURE;
     }
     let _lock = match paths.lock() {
@@ -157,12 +157,12 @@ pub fn serve() -> ExitCode {
         // Another one runs; the terminal attaches to it.
         Ok(None) => return ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("x8ai: could not lock {}: {error}", paths.dir.display());
+            eprintln!("alike: could not lock {}: {error}", paths.dir.display());
             return ExitCode::FAILURE;
         }
     };
     // A socket left by one that crashed: the lock says it is gone. So is the
-    // process its id named, which may be another program's now: `x8ai --stop`
+    // process its id named, which may be another program's now: `alike --stop`
     // must not find it.
     let _ = fs::remove_file(&paths.pid);
     let _ = fs::remove_file(&paths.socket);
@@ -170,7 +170,7 @@ pub fn serve() -> ExitCode {
         Ok(listener) => listener,
         Err(error) => {
             eprintln!(
-                "x8ai: could not listen at {}: {error}",
+                "alike: could not listen at {}: {error}",
                 paths.socket.display()
             );
             return ExitCode::FAILURE;
@@ -178,13 +178,13 @@ pub fn serve() -> ExitCode {
     };
     let _ = fs::set_permissions(&paths.socket, Permissions::from_mode(0o600));
     if let Err(error) = fs::write(&paths.pid, std::process::id().to_string()) {
-        eprintln!("x8ai: could not write {}: {error}", paths.pid.display());
+        eprintln!("alike: could not write {}: {error}", paths.pid.display());
         return ExitCode::FAILURE;
     }
 
     let (tx, rx) = mpsc::channel();
     if let Err(error) = watch_signals(tx.clone()) {
-        eprintln!("x8ai: could not watch for signals: {error}");
+        eprintln!("alike: could not watch for signals: {error}");
         return ExitCode::FAILURE;
     }
     accept(listener, tx.clone());
@@ -194,7 +194,7 @@ pub fn serve() -> ExitCode {
     // A terminal opened from now on waits for the lock and starts another, as
     // this one answers no more.
     let _ = fs::remove_file(&paths.socket);
-    // Everything ends before the terminal is told, so that when `x8ai` returns
+    // Everything ends before the terminal is told, so that when `alike` returns
     // to the shell, its programs have.
     app.shut_down();
     // One that came just before.
@@ -202,7 +202,7 @@ pub fn serve() -> ExitCode {
         if let Msg::Client(ClientEvent::Hello(_, _, stream)) = msg {
             turn_away(
                 stream,
-                "x8ai was just ending here: run it again.".to_owned(),
+                "alike was just ending here: run it again.".to_owned(),
             );
         }
     }
@@ -218,40 +218,40 @@ pub fn serve() -> ExitCode {
             ExitCode::from(code)
         }
         Err(error) => {
-            eprintln!("x8ai: {error}");
+            eprintln!("alike: {error}");
             ExitCode::FAILURE
         }
     }
 }
 
-/// `x8ai --stop`: ends the background `x8ai`, with its shells and agents.
+/// `alike --stop`: ends the background `alike`, with its shells and agents.
 pub fn stop() -> ExitCode {
     let home = std::env::home_dir().unwrap_or_else(|| "/".into());
     let paths = Paths::new(&home);
     let pid = match paths.running() {
         Ok(Some(pid)) => pid,
         Ok(None) => {
-            println!("x8ai is not running in the background.");
+            println!("alike is not running in the background.");
             return ExitCode::SUCCESS;
         }
         Err(error) => {
-            eprintln!("x8ai: {error}");
+            eprintln!("alike: {error}");
             return ExitCode::FAILURE;
         }
     };
     if let Err(error) = kill(pid, Signal::SIGTERM) {
-        eprintln!("x8ai: could not stop it (process {pid}): {error}");
+        eprintln!("alike: could not stop it (process {pid}): {error}");
         return ExitCode::FAILURE;
     }
     let deadline = Instant::now() + Duration::from_secs(10);
     while Instant::now() < deadline {
         if matches!(paths.running(), Ok(None)) {
-            println!("x8ai is stopped: its shells and agents have ended.");
+            println!("alike is stopped: its shells and agents have ended.");
             return ExitCode::SUCCESS;
         }
         thread::sleep(Duration::from_millis(50));
     }
-    eprintln!("x8ai: it is still ending (process {pid}).");
+    eprintln!("alike: it is still ending (process {pid}).");
     ExitCode::FAILURE
 }
 
@@ -370,8 +370,8 @@ impl Attached {
 /// A terminal of another protocol is told why it cannot attach.
 fn refuse(stream: UnixStream, hello: &Hello) {
     let message = format!(
-        "x8ai {} runs your spaces in the background, and cannot talk to x8ai {}. \
-         `x8ai --stop` stops it, with its shells and agents; then run x8ai again.",
+        "alike {} runs your spaces in the background, and cannot talk to alike {}. \
+         `alike --stop` stops it, with its shells and agents; then run alike again.",
         env!("CARGO_PKG_VERSION"),
         hello.version
     );
@@ -451,13 +451,14 @@ fn run(app: &mut App, rx: &Receiver<Msg>) -> io::Result<(Option<Attached>, Optio
                 // Nothing would be kept.
                 return Ok((
                     state.attached,
-                    Some("Nothing is open, so x8ai ends.".into()),
+                    Some("Nothing is open, so alike ends.".into()),
                 ));
             }
             if let Some(client) = state.attached.take() {
                 client.exit(
                     Some(
-                        "x8ai keeps running in the background. Run x8ai to come back to it.".into(),
+                        "alike keeps running in the background. Run alike to come back to it."
+                            .into(),
                     ),
                     0,
                     false,
@@ -537,7 +538,7 @@ impl State {
                 // One terminal at a time: the last one opened has it.
                 if let Some(old) = self.attached.replace(client) {
                     old.exit(
-                        Some("x8ai is open in another terminal now.".into()),
+                        Some("alike is open in another terminal now.".into()),
                         0,
                         false,
                     );
@@ -560,7 +561,7 @@ impl State {
                 }
             }
             Msg::Terminate => {
-                self.ended = Some("x8ai was stopped: its shells and agents have ended.".into());
+                self.ended = Some("alike was stopped: its shells and agents have ended.".into());
             }
             msg => app.handle(msg),
         }

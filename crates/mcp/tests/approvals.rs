@@ -5,14 +5,14 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use x8ai_core::id::IntegrationId;
-use x8ai_core::mcp::{McpEnvSource, McpEnvVar, McpScope, McpServer, McpServerTransport};
-use x8ai_mcp::environment::BASE_VARIABLES;
-use x8ai_mcp::{Approvals, Denied, authorize, environment, prepare, secret_account};
-use x8ai_secrets::{MemoryStore, SecretStore, SecretValue};
-use x8ai_workspace::TrustStore;
+use alike_core::id::IntegrationId;
+use alike_core::mcp::{McpEnvSource, McpEnvVar, McpScope, McpServer, McpServerTransport};
+use alike_mcp::environment::BASE_VARIABLES;
+use alike_mcp::{Approvals, Denied, authorize, environment, prepare, secret_account};
+use alike_secrets::{MemoryStore, SecretStore, SecretValue};
+use alike_workspace::TrustStore;
 
-const TOKEN: &str = "ghp_x8aitestinvalid000000000000000000000";
+const TOKEN: &str = "ghp_aliketestinvalid000000000000000000000";
 
 struct Machine {
     _temp: tempfile::TempDir,
@@ -341,23 +341,23 @@ fn secrets_live_in_the_secret_store_only() {
 }
 
 #[test]
-fn x8ai_s_own_server_is_allowed_by_version_and_goes_with_trust() {
+fn alike_s_own_server_is_allowed_by_version_and_goes_with_trust() {
     let m = machine();
     let file = m.root.join("data/mcp-approvals.json");
     let (mut approvals, _) = Approvals::load(file.clone());
     let other = m.root.join("other");
-    assert!(!approvals.is_built_in_approved(&m.workspace, "x8ai--workers", 1));
+    assert!(!approvals.is_built_in_approved(&m.workspace, "alike--workers", 1));
     approvals
-        .approve_built_in(&m.workspace, "x8ai--workers", 1)
+        .approve_built_in(&m.workspace, "alike--workers", 1)
         .unwrap();
 
     // Kept across a restart, for that folder and version only.
     let (mut approvals, warning) = Approvals::load(file.clone());
     assert_eq!(warning, None);
-    assert!(approvals.is_built_in_approved(&m.workspace, "x8ai--workers", 1));
-    assert!(!approvals.is_built_in_approved(&m.workspace, "x8ai--workers", 2));
-    assert!(!approvals.is_built_in_approved(&other, "x8ai--workers", 1));
-    assert!(!approvals.was_approved(&m.workspace, "x8ai--workers"));
+    assert!(approvals.is_built_in_approved(&m.workspace, "alike--workers", 1));
+    assert!(!approvals.is_built_in_approved(&m.workspace, "alike--workers", 2));
+    assert!(!approvals.is_built_in_approved(&other, "alike--workers", 1));
+    assert!(!approvals.was_approved(&m.workspace, "alike--workers"));
 
     // Older versions read the file as before: every folder still lists its
     // servers.
@@ -366,8 +366,8 @@ fn x8ai_s_own_server_is_allowed_by_version_and_goes_with_trust() {
 
     // Forgetting a registry server keeps it; removing the folder's trust does not.
     approvals.forget("github").unwrap();
-    assert!(approvals.is_built_in_approved(&m.workspace, "x8ai--workers", 1));
+    assert!(approvals.is_built_in_approved(&m.workspace, "alike--workers", 1));
     approvals.revoke_all(&m.workspace).unwrap();
     let (approvals, _) = Approvals::load(file);
-    assert!(!approvals.is_built_in_approved(&m.workspace, "x8ai--workers", 1));
+    assert!(!approvals.is_built_in_approved(&m.workspace, "alike--workers", 1));
 }

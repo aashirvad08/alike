@@ -22,9 +22,9 @@
 //!
 //! Not verified against a running OpenCode yet (docs/models.md).
 
+use alike_core::model::{ModelProviderDefinition, ProviderApi, ProviderEndpoint};
+use alike_secrets::SecretValue;
 use serde_json::json;
-use x8ai_core::model::{ModelProviderDefinition, ProviderApi, ProviderEndpoint};
-use x8ai_secrets::SecretValue;
 
 use super::{
     AgentAdapter, AgentMcpServer, AgentMcpTransport, Configuration, McpConfiguration, endpoint_for,

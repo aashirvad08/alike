@@ -2,11 +2,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError, mpsc};
 use std::thread;
 
+use alike_core::workspace::{SearchMatch, SearchQuery, SearchSummary};
 use grep_matcher::Matcher;
 use grep_regex::{RegexMatcher, RegexMatcherBuilder};
 use grep_searcher::sinks::UTF8;
 use grep_searcher::{BinaryDetection, Searcher, SearcherBuilder};
-use x8ai_core::workspace::{SearchMatch, SearchQuery, SearchSummary};
 
 use crate::files::{relative, walker};
 use crate::{Error, Workspace};

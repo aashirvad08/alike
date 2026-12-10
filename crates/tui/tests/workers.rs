@@ -1,4 +1,4 @@
-//! `x8ai` end to end, ADR 0026: an agent launched with `w` gets `x8ai`'s own
+//! `alike` end to end, ADR 0026: an agent launched with `w` gets `alike`'s own
 //! MCP server, after the approval says so. Its `list_agents` tool answers
 //! which agents it may start in the folder, and `spawn_agent` starts workers
 //! beside it, each on its task. Without `w`, a session gets no such server.
@@ -14,7 +14,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use common::{CTRL_G, X8ai};
+use common::{Alike, CTRL_G};
 
 fn script(path: &Path, text: &str) {
     fs::write(path, text).unwrap();
@@ -42,7 +42,7 @@ fn python() -> PathBuf {
         .expect("python3 on PATH")
 }
 
-/// Prints the MCP servers it was given and, for `x8ai`, what its tools say.
+/// Prints the MCP servers it was given and, for `alike`, what its tools say.
 const AGENT: &str = r#"
 import json, os, subprocess, sys
 args = sys.argv[1:]
@@ -56,8 +56,8 @@ if args and not args[0].startswith("-"):
 config = args[args.index("--mcp-config") + 1] if "--mcp-config" in args else None
 servers = json.loads(config)["mcpServers"] if config else {}
 print("SERVERS:%s" % (",".join(sorted(servers)) or "none"), flush=True)
-if "x8ai" in servers:
-    server = servers["x8ai"]
+if "alike" in servers:
+    server = servers["alike"]
     bridge = subprocess.Popen([server["command"]] + server["args"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     def ask(message):
         bridge.stdin.write((json.dumps(message) + "\n").encode())
@@ -129,13 +129,13 @@ print("FAKE-CLAUDE-DONE", flush=True)
 sys.stdin.readline()
 "#;
 
-/// `x8ai` in a Git repository `proj`, with the stand-in agent on `PATH`;
+/// `alike` in a Git repository `proj`, with the stand-in agent on `PATH`;
 /// `spawn` says what it does with the tools: nothing (`""`), start workers
 /// (`"1"`), start one and watch it (`"watch"`), or start seven (`"many"`).
 struct Trial {
-    // Fields drop in this order: `x8ai` stops its server while the home
+    // Fields drop in this order: `alike` stops its server while the home
     // that holds its process id is still there, even when a test fails.
-    x8ai: X8ai,
+    alike: Alike,
     sockets: tempfile::TempDir,
     home: PathBuf,
     _temp: tempfile::TempDir,
@@ -160,7 +160,7 @@ fn trial(spawn: &str) -> Trial {
     // A short folder for the MCP sockets: the temporary home is too long for
     // a socket's path.
     let sockets = tempfile::Builder::new()
-        .prefix("x8")
+        .prefix("al")
         .tempdir_in("/tmp")
         .unwrap();
     let mut env = vec![
@@ -170,113 +170,113 @@ fn trial(spawn: &str) -> Trial {
         ),
         ("GIT_CONFIG_GLOBAL", "/dev/null".to_owned()),
         (
-            "X8AI_TEST_SECRETS",
+            "ALIKE_TEST_SECRETS",
             home.join("secrets.json").display().to_string(),
         ),
         (
-            "X8AI_TEST_MCP_SOCKETS",
+            "ALIKE_TEST_MCP_SOCKETS",
             sockets.path().join("s").display().to_string(),
         ),
     ];
     if !spawn.is_empty() {
         env.push(("FAKE_SPAWN", spawn.to_owned()));
         // A worker is waiting once its screen is still this long.
-        env.push(("X8AI_TEST_QUIET_MS", "1500".to_owned()));
+        env.push(("ALIKE_TEST_QUIET_MS", "1500".to_owned()));
     }
-    let mut x8ai = X8ai::start_with(&home, &["proj"], &env);
-    x8ai.wait_for_space("proj  Untrusted");
+    let mut alike = Alike::start_with(&home, &["proj"], &env);
+    alike.wait_for_space("proj  Untrusted");
     Trial {
         _temp: temp,
         home,
         sockets,
-        x8ai,
+        alike,
     }
 }
 
-/// `w` on Claude Code, then Enter: trusted and allowed with x8ai's own
+/// `w` on Claude Code, then Enter: trusted and allowed with alike's own
 /// server, asked about once.
-fn launch_with_workers(x8ai: &mut X8ai) {
-    choose_workers(x8ai, false);
-    allow_and_launch(x8ai);
+fn launch_with_workers(alike: &mut Alike) {
+    choose_workers(alike, false);
+    allow_and_launch(alike);
 }
 
 /// `w` on Claude Code, twice for its workers in a tab of their own (`tab`).
-fn choose_workers(x8ai: &mut X8ai, tab: bool) {
-    x8ai.keys(&format!("{CTRL_G}a"));
-    x8ai.wait_for("w workers");
-    x8ai.keys("gw");
-    x8ai.wait_for("Claude Code's next session can start agents allowed here");
-    x8ai.wait_for("→ workers");
+fn choose_workers(alike: &mut Alike, tab: bool) {
+    alike.keys(&format!("{CTRL_G}a"));
+    alike.wait_for("w workers");
+    alike.keys("gw");
+    alike.wait_for("Claude Code's next session can start agents allowed here");
+    alike.wait_for("→ workers");
     if tab {
-        x8ai.keys("w");
-        x8ai.wait_for("in a tab of their own.");
-        x8ai.wait_for("→ workers in a tab");
+        alike.keys("w");
+        alike.wait_for("in a tab of their own.");
+        alike.wait_for("→ workers in a tab");
     }
 }
 
 /// Enter on the chosen agent: trusted and allowed, asked about once.
-fn allow_and_launch(x8ai: &mut X8ai) {
-    x8ai.keys("\r");
-    x8ai.wait_until("trust asked", |s| {
+fn allow_and_launch(alike: &mut Alike) {
+    alike.keys("\r");
+    alike.wait_until("trust asked", |s| {
         s.contains("Trust “proj”?") && s.contains("y trust")
     });
-    x8ai.keys("y");
-    let screen = x8ai.wait_until("the approval", |s| s.contains("y allow"));
-    assert!(screen.contains("x8ai (built in)"), "{screen}");
-    x8ai.keys("y");
+    alike.keys("y");
+    let screen = alike.wait_until("the approval", |s| s.contains("y allow"));
+    assert!(screen.contains("alike (built in)"), "{screen}");
+    alike.keys("y");
 }
 
 fn quit(mut trial: Trial) {
-    let x8ai = &mut trial.x8ai;
-    x8ai.keys(&format!("{CTRL_G}q"));
-    x8ai.wait_until("quit asked", |s| s.contains("y quit"));
-    x8ai.keys("y");
-    assert_eq!(x8ai.wait_for_exit().code, 0);
+    let alike = &mut trial.alike;
+    alike.keys(&format!("{CTRL_G}q"));
+    alike.wait_until("quit asked", |s| s.contains("y quit"));
+    alike.keys("y");
+    assert_eq!(alike.wait_for_exit().code, 0);
     assert!(!trial.sockets.path().join("s").exists());
 }
 
 #[test]
-fn an_agent_launched_with_w_gets_x8ais_tools_once_allowed() {
+fn an_agent_launched_with_w_gets_alikes_tools_once_allowed() {
     let mut trial = trial("");
-    let (home, x8ai) = (trial.home.clone(), &mut trial.x8ai);
+    let (home, alike) = (trial.home.clone(), &mut trial.alike);
 
-    // w on Claude Code: its next session gets x8ai's own server.
-    launch_with_workers(x8ai);
+    // w on Claude Code: its next session gets alike's own server.
+    launch_with_workers(alike);
 
     // Its tools, through the bridge: Claude Code itself may be started here,
     // the others are not installed.
-    let screen = x8ai.wait_for("FAKE-CLAUDE-DONE");
-    assert!(screen.contains("SERVERS:x8ai"), "{screen}");
-    assert!(screen.contains("HELLO:x8ai"), "{screen}");
+    let screen = alike.wait_for("FAKE-CLAUDE-DONE");
+    assert!(screen.contains("SERVERS:alike"), "{screen}");
+    assert!(screen.contains("HELLO:alike"), "{screen}");
     assert!(screen.contains("TOOLS:list_agents"), "{screen}");
     assert!(screen.contains("CAN:claude-code"), "{screen}");
     assert!(screen.contains("CANNOT:"), "{screen}");
     assert!(screen.contains("codex"), "{screen}");
     assert!(screen.contains("CODEX:"), "{screen}");
     assert!(
-        fs::read_to_string(home.join(".x8ai-data/mcp-approvals.json"))
+        fs::read_to_string(home.join(".alike-data/mcp-approvals.json"))
             .unwrap()
-            .contains("x8ai--workers"),
+            .contains("alike--workers"),
         "the approval is recorded"
     );
 
     // w twice more, past workers in a tab: the next session gets no such
     // server, and nothing is asked.
-    x8ai.keys(&format!("{CTRL_G}a"));
-    x8ai.wait_for("w workers");
-    x8ai.keys("gww");
-    x8ai.wait_for("Claude Code's next session starts no agents.");
-    x8ai.keys("\r");
-    x8ai.wait_for("SERVERS:none");
+    alike.keys(&format!("{CTRL_G}a"));
+    alike.wait_for("w workers");
+    alike.keys("gww");
+    alike.wait_for("Claude Code's next session starts no agents.");
+    alike.keys("\r");
+    alike.wait_for("SERVERS:none");
     quit(trial);
 }
 
 #[test]
 fn an_orchestrator_starts_workers_beside_it_each_on_its_task() {
     let mut trial = trial("1");
-    let x8ai = &mut trial.x8ai;
-    launch_with_workers(x8ai);
-    let screen = x8ai.wait_for("FAKE-CLAUDE-DONE");
+    let alike = &mut trial.alike;
+    launch_with_workers(alike);
+    let screen = alike.wait_for("FAKE-CLAUDE-DONE");
 
     // What can't be given to an agent, or what isn't allowed, is refused.
     assert!(screen.contains("DASH-REFUSED:True"), "{screen}");
@@ -287,18 +287,18 @@ fn an_orchestrator_starts_workers_beside_it_each_on_its_task() {
     assert!(screen.contains("SPAWNED:1:claude-code"), "{screen}");
     assert!(screen.contains("SPAWNED:2"), "{screen}");
     assert!(screen.contains("WORKERS:1=working,2=working"), "{screen}");
-    let screen = x8ai.wait_until("both workers", |s| {
+    let screen = alike.wait_until("both workers", |s| {
         s.contains("WORKER-TASK:Write parser") && s.contains("WORKER-TASK:Write docs")
     });
-    // Workers never get x8ai's own server: they do not start workers.
+    // Workers never get alike's own server: they do not start workers.
     assert!(screen.contains("WORKER-MCP:False"), "{screen}");
     assert!(!screen.contains("WORKER-MCP:True"), "{screen}");
     assert!(screen.contains("1 · claude-code · parser"), "{screen}");
     assert!(screen.contains("2 · claude-code"), "{screen}");
     // One column beside the orchestrator, the second below the first.
-    let (orchestrator, _) = x8ai.find("─ Claude Code ─").unwrap();
-    let (first_col, first_row) = x8ai.find("1 · claude-code · parser").unwrap();
-    let (second_col, second_row) = x8ai.find("2 · claude-code").unwrap();
+    let (orchestrator, _) = alike.find("─ Claude Code ─").unwrap();
+    let (first_col, first_row) = alike.find("1 · claude-code · parser").unwrap();
+    let (second_col, second_row) = alike.find("2 · claude-code").unwrap();
     assert!(first_col > orchestrator, "{screen}");
     assert_eq!(first_col, second_col, "{screen}");
     assert!(second_row > first_row, "{screen}");
@@ -307,9 +307,9 @@ fn an_orchestrator_starts_workers_beside_it_each_on_its_task() {
 
     // The Agents panel lists them under it, by number, as their panes are
     // titled.
-    let (lead_col, lead_row) = x8ai.find("Claude Code  running · 2 workers").unwrap();
-    let (first_col, first_row) = x8ai.find("1 · Claude Code · parser  running").unwrap();
-    let (second_col, second_row) = x8ai.find("2 · Claude Code  running").unwrap();
+    let (lead_col, lead_row) = alike.find("Claude Code  running · 2 workers").unwrap();
+    let (first_col, first_row) = alike.find("1 · Claude Code · parser  running").unwrap();
+    let (second_col, second_row) = alike.find("2 · Claude Code  running").unwrap();
     assert_eq!(
         (first_row, second_row),
         (lead_row + 1, lead_row + 2),
@@ -326,9 +326,9 @@ fn an_orchestrator_starts_workers_beside_it_each_on_its_task() {
 #[test]
 fn an_orchestrator_waits_for_reads_reviews_and_stops_its_worker() {
     let mut trial = trial("watch");
-    let x8ai = &mut trial.x8ai;
-    launch_with_workers(x8ai);
-    let screen = x8ai.wait_for("FAKE-CLAUDE-DONE");
+    let alike = &mut trial.alike;
+    launch_with_workers(alike);
+    let screen = alike.wait_for("FAKE-CLAUDE-DONE");
     // It waited until the worker's screen was still, then read it.
     assert!(screen.contains("SPAWNED:1"), "{screen}");
     assert!(screen.contains("WAITED:False:1=waiting"), "{screen}");
@@ -349,27 +349,27 @@ fn an_orchestrator_waits_for_reads_reviews_and_stops_its_worker() {
 #[test]
 fn six_workers_run_at_most_and_those_with_no_room_beside_go_in_a_tab() {
     let mut trial = trial("many");
-    let x8ai = &mut trial.x8ai;
-    launch_with_workers(x8ai);
-    let screen = x8ai.wait_for("FAKE-CLAUDE-DONE");
+    let alike = &mut trial.alike;
+    launch_with_workers(alike);
+    let screen = alike.wait_for("FAKE-CLAUDE-DONE");
 
     // Six running at a time: the seventh is refused, and told why.
     assert!(screen.contains("STARTED:1,2,3,4,5,6"), "{screen}");
     assert!(screen.contains("LIMIT:True"), "{screen}");
 
     // Beside the orchestrator while a pane there fits: four in 30 rows.
-    let (first_col, first_row) = x8ai.find("1 · claude-code").unwrap();
-    let (fourth_col, fourth_row) = x8ai.find("4 · claude-code").unwrap();
+    let (first_col, first_row) = alike.find("1 · claude-code").unwrap();
+    let (fourth_col, fourth_row) = alike.find("4 · claude-code").unwrap();
     assert!(first_row > 0, "{screen}");
     assert_eq!(first_col, fourth_col, "{screen}");
     assert!(fourth_row > first_row, "{screen}");
     // The fifth in a tab of its own, behind: the keys stay where they were.
     assert_eq!(
-        x8ai.find("3 5 · claude-code").map(|(_, row)| row),
+        alike.find("3 5 · claude-code").map(|(_, row)| row),
         Some(0),
         "{screen}"
     );
-    assert!(x8ai.find("6 · claude-code").is_none(), "{screen}");
+    assert!(alike.find("6 · claude-code").is_none(), "{screen}");
 
     // All six listed under it in the Agents panel. Enter on the sixth opens
     // its tab: it is below the fifth there.
@@ -378,12 +378,12 @@ fn six_workers_run_at_most_and_those_with_no_room_beside_go_in_a_tab() {
         "{screen}"
     );
     assert!(screen.contains("6 · Claude Code  running"), "{screen}");
-    x8ai.keys(&format!("{CTRL_G}a"));
-    x8ai.wait_for("w workers");
-    x8ai.keys("G\r");
-    let screen = x8ai.wait_for("WORKER-TASK:Task 6");
-    let (_, fifth_row) = x8ai.find("─ 5 · claude-code").unwrap();
-    let (_, sixth_row) = x8ai.find("─ 6 · claude-code").unwrap();
+    alike.keys(&format!("{CTRL_G}a"));
+    alike.wait_for("w workers");
+    alike.keys("G\r");
+    let screen = alike.wait_for("WORKER-TASK:Task 6");
+    let (_, fifth_row) = alike.find("─ 5 · claude-code").unwrap();
+    let (_, sixth_row) = alike.find("─ 6 · claude-code").unwrap();
     assert!(sixth_row > fifth_row, "{screen}");
     quit(trial);
 }
@@ -391,24 +391,24 @@ fn six_workers_run_at_most_and_those_with_no_room_beside_go_in_a_tab() {
 #[test]
 fn w_twice_puts_the_workers_in_a_tab_of_their_own_listed_by_name() {
     let mut trial = trial("1");
-    let x8ai = &mut trial.x8ai;
-    choose_workers(x8ai, true);
-    allow_and_launch(x8ai);
-    let screen = x8ai.wait_for("FAKE-CLAUDE-DONE");
+    let alike = &mut trial.alike;
+    choose_workers(alike, true);
+    allow_and_launch(alike);
+    let screen = alike.wait_for("FAKE-CLAUDE-DONE");
     assert!(screen.contains("SPAWNED:1:claude-code"), "{screen}");
     assert!(screen.contains("SPAWNED:2"), "{screen}");
 
     // No worker beside the orchestrator: they are in a tab behind it, named
     // by the first, and listed under it in the Agents panel.
-    assert!(x8ai.find("─ 1 · claude-code").is_none(), "{screen}");
-    assert!(x8ai.find("─ 2 · claude-code").is_none(), "{screen}");
+    assert!(alike.find("─ 1 · claude-code").is_none(), "{screen}");
+    assert!(alike.find("─ 2 · claude-code").is_none(), "{screen}");
     assert_eq!(
-        x8ai.find("3 1 · claude-code · parser").map(|(_, row)| row),
+        alike.find("3 1 · claude-code · parser").map(|(_, row)| row),
         Some(0),
         "{screen}"
     );
-    let (lead_col, lead_row) = x8ai.find("Claude Code  running · 2 workers").unwrap();
-    let (first_col, first_row) = x8ai.find("1 · Claude Code · parser  running").unwrap();
+    let (lead_col, lead_row) = alike.find("Claude Code  running · 2 workers").unwrap();
+    let (first_col, first_row) = alike.find("1 · Claude Code · parser  running").unwrap();
     assert_eq!(
         (first_col, first_row),
         (lead_col + 2, lead_row + 1),
@@ -416,14 +416,14 @@ fn w_twice_puts_the_workers_in_a_tab_of_their_own_listed_by_name() {
     );
 
     // Enter on the second shows the tab: the second below the first there.
-    x8ai.keys(&format!("{CTRL_G}a"));
-    x8ai.wait_for("w workers");
-    x8ai.keys("G\r");
-    let screen = x8ai.wait_until("both workers", |s| {
+    alike.keys(&format!("{CTRL_G}a"));
+    alike.wait_for("w workers");
+    alike.keys("G\r");
+    let screen = alike.wait_until("both workers", |s| {
         s.contains("WORKER-TASK:Write parser") && s.contains("WORKER-TASK:Write docs")
     });
-    let (_, first_row) = x8ai.find("─ 1 · claude-code · parser").unwrap();
-    let (_, second_row) = x8ai.find("─ 2 · claude-code").unwrap();
+    let (_, first_row) = alike.find("─ 1 · claude-code · parser").unwrap();
+    let (_, second_row) = alike.find("─ 2 · claude-code").unwrap();
     assert!(second_row > first_row, "{screen}");
     assert!(!screen.contains("FAKE-CLAUDE-DONE"), "{screen}");
     quit(trial);

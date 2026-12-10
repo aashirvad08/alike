@@ -1,33 +1,33 @@
 [package]
-name = "x8ai-desktop"
-description = "Desktop host for x8ai Workspace. The only crate that depends on Tauri."
+name = "alike-desktop"
+description = "Desktop host for alike. The only crate that depends on Tauri."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
 [lib]
-name = "x8ai_desktop"
+name = "alike_desktop"
 
 [build-dependencies]
 tauri-build.workspace = true
 
 [dependencies]
-x8ai-core.workspace = true
-x8ai-pty.workspace = true
-x8ai-workspace.workspace = true
-x8ai-agents.workspace = true
-x8ai-git.workspace = true
-x8ai-providers.workspace = true
-x8ai-mcp.workspace = true
-x8ai-skills.workspace = true
-x8ai-catalog.workspace = true
-x8ai-addons.workspace = true
-x8ai-secrets.workspace = true
+alike-core.workspace = true
+alike-pty.workspace = true
+alike-workspace.workspace = true
+alike-agents.workspace = true
+alike-git.workspace = true
+alike-providers.workspace = true
+alike-mcp.workspace = true
+alike-skills.workspace = true
+alike-catalog.workspace = true
+alike-addons.workspace = true
+alike-secrets.workspace = true
 tauri.workspace = true
 tauri-plugin-dialog.workspace = true
 serde_json.workspace = true
-# Already used by x8ai-pty and x8ai-agents; here only for the account's full name.
+# Already used by alike-pty and alike-agents; here only for the account's full name.
 nix = { workspace = true, features = ["user"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

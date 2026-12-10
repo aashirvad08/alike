@@ -1,11 +1,11 @@
-//! `x8ai-git` against real repositories made with the real `git`.
+//! `alike-git` against real repositories made with the real `git`.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use x8ai_git::{FileStatus, Git};
+use alike_git::{FileStatus, Git};
 
 /// The test's own git, with an identity for commits made by the tests.
 fn sh_git(dir: &Path, args: &[&str]) -> String {

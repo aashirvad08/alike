@@ -1,7 +1,7 @@
 //! Codex, configured only through its documented command-line options: `-m` for
 //! the model, and `-c key=value` overrides, which apply to this run only and take
 //! precedence over `~/.codex/config.toml`. The overrides declare a model
-//! provider of the app's (`x8ai`): the provider's endpoint pinned as its
+//! provider of the app's (`alike`): the provider's endpoint pinned as its
 //! `base_url`, the Responses wire API, and as its `env_key` the name of the
 //! variable that holds the key, in this session's environment only. Then they
 //! select it. Codex's own files are never written, and a provider in the user's
@@ -12,8 +12,8 @@
 //!
 //! MCP servers and skills are not supported yet.
 
-use x8ai_core::model::{ModelProviderDefinition, ProviderApi, ProviderEndpoint};
-use x8ai_secrets::SecretValue;
+use alike_core::model::{ModelProviderDefinition, ProviderApi, ProviderEndpoint};
+use alike_secrets::SecretValue;
 
 use super::{AgentAdapter, Configuration, endpoint_for};
 
@@ -21,11 +21,11 @@ pub struct Codex;
 
 /// The provider id the overrides declare. Codex's built-in providers cannot be
 /// overridden, so it is the app's own.
-const PROVIDER: &str = "x8ai";
+const PROVIDER: &str = "alike";
 
 /// Where Codex reads the key: a name of the app's, so a key in the user's
 /// shell is never used instead of the one chosen for the session.
-pub const KEY_VARIABLE: &str = "X8AI_CODEX_API_KEY";
+pub const KEY_VARIABLE: &str = "ALIKE_CODEX_API_KEY";
 
 /// Variables of the user's shell that would decide Codex's provider, endpoint or
 /// key: removed when the app configures the session (ADR 0015).

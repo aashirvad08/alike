@@ -1,6 +1,6 @@
 //! Keys and pastes as the bytes a terminal sends to the program in it.
 //!
-//! The terminal `x8ai` runs in reports keys as events (through crossterm); a
+//! The terminal `alike` runs in reports keys as events (through crossterm); a
 //! shell or editor in a pane expects the bytes xterm would send for them. This
 //! is the usual xterm encoding, without the kitty keyboard protocol: the panes'
 //! emulator does not offer it, so no program asks for it.

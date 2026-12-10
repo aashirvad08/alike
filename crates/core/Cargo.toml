@@ -1,6 +1,6 @@
 [package]
-name = "x8ai-core"
-description = "Platform-independent contracts shared by every x8ai subsystem. No Tauri, no I/O."
+name = "alike-core"
+description = "Platform-independent contracts shared by every alike subsystem. No Tauri, no I/O."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

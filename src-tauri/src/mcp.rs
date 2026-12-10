@@ -1,4 +1,4 @@
-//! MCP commands: the IPC face of `x8ai-mcp` (docs/mcp.md).
+//! MCP commands: the IPC face of `alike-mcp` (docs/mcp.md).
 //!
 //! The webview can list the MCP servers the user configured, add, change, enable,
 //! disable and remove them, and save or delete a server's secret variables. It
@@ -10,19 +10,19 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use tauri::{AppHandle, Manager};
-use x8ai_agents::adapter;
-use x8ai_core::agent::AgentDefinition;
-use x8ai_core::error::{CommandError, ErrorCode};
-use x8ai_core::id::IntegrationId;
-use x8ai_core::mcp::{
+use alike_agents::adapter;
+use alike_core::agent::AgentDefinition;
+use alike_core::error::{CommandError, ErrorCode};
+use alike_core::id::IntegrationId;
+use alike_core::mcp::{
     McpAgentSupport, McpEnvSource, McpSecretStatus, McpServer, McpServerInput, McpServerList,
     McpServerState, McpServerStatus, McpTransportKind, SessionMcpServer,
 };
-use x8ai_core::model::CredentialState;
-use x8ai_mcp::environment::{KEYCHAIN_LABEL, KEYCHAIN_SERVICE};
-use x8ai_mcp::{Approvals, Limits, McpRuntime, Registry, prepare, secret_account};
-use x8ai_secrets::{Cached, Keychain, SecretStore, SecretValue};
+use alike_core::model::CredentialState;
+use alike_mcp::environment::{KEYCHAIN_LABEL, KEYCHAIN_SERVICE};
+use alike_mcp::{Approvals, Limits, McpRuntime, Registry, prepare, secret_account};
+use alike_secrets::{Cached, Keychain, SecretStore, SecretValue};
+use tauri::{AppHandle, Manager};
 
 use crate::workspace::Workspaces;
 
@@ -53,7 +53,7 @@ impl Default for Mcp {
                 KEYCHAIN_SERVICE,
                 KEYCHAIN_LABEL,
             )))),
-            crate::agents::home().join(".x8ai/mcp"),
+            crate::agents::home().join(".alike/mcp"),
         )
     }
 }
@@ -87,7 +87,7 @@ impl Mcp {
         self.runtime.sweep();
     }
 
-    /// The registered servers, as they are now (`x8ai` changes them too).
+    /// The registered servers, as they are now (`alike` changes them too).
     pub(crate) fn servers(&self) -> Vec<McpServer> {
         lock(&self.registry)
             .as_mut()
@@ -106,14 +106,14 @@ impl Mcp {
         let approvals = approvals.as_mut().ok_or_else(|| {
             CommandError::new(ErrorCode::Internal, "MCP approvals are unavailable")
         })?;
-        // As the file is now: `x8ai` changes it too.
+        // As the file is now: `alike` changes it too.
         approvals.reload();
         Ok(f(approvals))
     }
 
     fn with_registry<T>(
         &self,
-        f: impl FnOnce(&mut Registry) -> Result<T, x8ai_mcp::registry::Error>,
+        f: impl FnOnce(&mut Registry) -> Result<T, alike_mcp::registry::Error>,
     ) -> Result<T, CommandError> {
         let mut registry = lock(&self.registry);
         let registry = registry.as_mut().ok_or_else(|| {
@@ -424,8 +424,8 @@ async fn blocking<T: Send + 'static>(
         .map_err(|e| CommandError::new(ErrorCode::Internal, e.to_string()))?
 }
 
-fn registry_error(error: x8ai_mcp::registry::Error) -> CommandError {
-    use x8ai_mcp::registry::Error;
+fn registry_error(error: alike_mcp::registry::Error) -> CommandError {
+    use alike_mcp::registry::Error;
     let code = match &error {
         Error::Invalid(_) | Error::NoWorkspace | Error::Full => ErrorCode::InvalidInput,
         Error::NotFound(_) => ErrorCode::NotFound,
@@ -455,17 +455,17 @@ pub(crate) fn bridge() -> Result<PathBuf, CommandError> {
 
 #[cfg(test)]
 mod tests {
-    use x8ai_core::mcp::{McpEnvVar, McpScopeKind, McpServerTransport};
-    use x8ai_secrets::MemoryStore;
+    use alike_core::mcp::{McpEnvVar, McpScopeKind, McpServerTransport};
+    use alike_secrets::MemoryStore;
 
     use super::*;
 
-    const SECRET: &str = "ghp_x8aitestinvalid000000000000000000000";
+    const SECRET: &str = "ghp_aliketestinvalid000000000000000000000";
 
     #[test]
     fn what_the_webview_receives_never_holds_a_secret() {
         let temp =
-            std::env::temp_dir().join(format!("x8ai-mcp-desktop-test-{}", std::process::id()));
+            std::env::temp_dir().join(format!("alike-mcp-desktop-test-{}", std::process::id()));
         let mcp = Mcp::new(Box::new(MemoryStore::default()), temp.join("sockets"));
         *lock(&mcp.registry) = Some(Registry::load(temp.join("mcp-servers.json")).0);
         let input = McpServerInput {
@@ -483,7 +483,7 @@ mod tests {
             scope: McpScopeKind::Global,
         };
         let server = mcp.with_registry(|r| r.add(&input, None)).unwrap();
-        let before = mcp.status(&server, Some("/usr/bin:/bin"), &x8ai_agents::builtin());
+        let before = mcp.status(&server, Some("/usr/bin:/bin"), &alike_agents::builtin());
         assert!(!before.configured);
         assert_eq!(before.secrets[0].state, CredentialState::Missing);
         mcp.secrets
@@ -492,12 +492,12 @@ mod tests {
                 &SecretValue::new(SECRET).unwrap(),
             )
             .unwrap();
-        let after = mcp.status(&server, Some("/usr/bin:/bin"), &x8ai_agents::builtin());
+        let after = mcp.status(&server, Some("/usr/bin:/bin"), &alike_agents::builtin());
         assert!(after.configured, "{:?}", after.problem);
         assert_eq!(after.secrets[0].state, CredentialState::InKeychain);
-        let catalog = x8ai_catalog::assemble(
-            &x8ai_catalog::Metadata::builtin(),
-            &x8ai_catalog::Facts {
+        let catalog = alike_catalog::assemble(
+            &alike_catalog::Metadata::builtin(),
+            &alike_catalog::Facts {
                 agents: &[],
                 providers: &[],
                 mcp: std::slice::from_ref(&after),

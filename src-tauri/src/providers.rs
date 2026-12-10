@@ -1,4 +1,4 @@
-//! Provider commands: the IPC face of `x8ai-providers` and `x8ai-secrets`
+//! Provider commands: the IPC face of `alike-providers` and `alike-secrets`
 //! (docs/models.md).
 //!
 //! The webview can list providers with their models and whether a key is saved,
@@ -13,14 +13,14 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-use tauri::{AppHandle, Manager};
-use x8ai_core::error::{CommandError, ErrorCode};
-use x8ai_core::model::{
+use alike_core::error::{CommandError, ErrorCode};
+use alike_core::model::{
     CredentialState, ModelProviderDefinition, ProviderAuth, ProviderList, ProviderStatus,
 };
-use x8ai_providers::ollama::{self, Detection};
-use x8ai_providers::{KEYCHAIN_LABEL, KEYCHAIN_SERVICE, Settings};
-use x8ai_secrets::{Cached, Keychain, SecretStore, SecretValue};
+use alike_providers::ollama::{self, Detection};
+use alike_providers::{KEYCHAIN_LABEL, KEYCHAIN_SERVICE, Settings};
+use alike_secrets::{Cached, Keychain, SecretStore, SecretValue};
+use tauri::{AppHandle, Manager};
 
 use crate::workspace::Workspaces;
 
@@ -46,7 +46,7 @@ impl Default for Providers {
 impl Providers {
     pub(crate) fn with_store(secrets: Box<dyn SecretStore>) -> Self {
         Self {
-            definitions: x8ai_providers::builtin(),
+            definitions: alike_providers::builtin(),
             secrets,
             settings: Mutex::new(None),
             local: Mutex::new(None),
@@ -112,12 +112,12 @@ impl Providers {
         let custom = lock(&self.settings)
             .as_mut()
             .map(|s| {
-                // As the file is now: `x8ai` changes it too.
+                // As the file is now: `alike` changes it too.
                 s.reload();
                 s.get(provider.id.as_str()).models
             })
             .unwrap_or_default();
-        x8ai_providers::status(
+        alike_providers::status(
             provider,
             self.credential_state(provider),
             lock(&self.local).as_ref(),
@@ -127,7 +127,7 @@ impl Providers {
 
     fn with_settings<T>(
         &self,
-        change: impl FnOnce(&mut Settings) -> Result<T, x8ai_providers::settings::Error>,
+        change: impl FnOnce(&mut Settings) -> Result<T, alike_providers::settings::Error>,
     ) -> Result<T, CommandError> {
         let mut settings = lock(&self.settings);
         let settings = settings.as_mut().ok_or_else(|| {
@@ -136,8 +136,8 @@ impl Providers {
         settings.reload();
         change(settings).map_err(|e| {
             let code = match e {
-                x8ai_providers::settings::Error::InvalidModel(_) => ErrorCode::InvalidInput,
-                x8ai_providers::settings::Error::Io { .. } => ErrorCode::Internal,
+                alike_providers::settings::Error::InvalidModel(_) => ErrorCode::InvalidInput,
+                alike_providers::settings::Error::Io { .. } => ErrorCode::Internal,
             };
             CommandError::new(code, e.to_string())
         })
@@ -274,16 +274,17 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 #[cfg(test)]
 mod tests {
-    use x8ai_secrets::MemoryStore;
+    use alike_secrets::MemoryStore;
 
     use super::*;
 
-    const KEY: &str = "sk-x8ai-test-0000-invalid";
+    const KEY: &str = "sk-alike-test-0000-invalid";
 
     #[test]
     fn what_the_webview_receives_never_holds_a_key() {
         let providers = Providers::with_store(Box::new(MemoryStore::default()));
-        let temp = std::env::temp_dir().join(format!("x8ai-providers-test-{}", std::process::id()));
+        let temp =
+            std::env::temp_dir().join(format!("alike-providers-test-{}", std::process::id()));
         *lock(&providers.settings) = Some(Settings::load(temp.join("providers.json")).0);
         let anthropic = providers.definition("anthropic").unwrap();
         let ProviderAuth::ApiKey { secret } = &anthropic.auth else {
@@ -310,9 +311,9 @@ mod tests {
         let json = serde_json::to_string(&list).unwrap();
         assert!(!json.contains(KEY), "{json}");
         // Nor does the catalog built from it.
-        let catalog = x8ai_catalog::assemble(
-            &x8ai_catalog::Metadata::builtin(),
-            &x8ai_catalog::Facts {
+        let catalog = alike_catalog::assemble(
+            &alike_catalog::Metadata::builtin(),
+            &alike_catalog::Facts {
                 agents: &[],
                 providers: &list.providers,
                 mcp: &[],

@@ -1,14 +1,14 @@
 //! A session's MCP servers as a host chooses them, the same in the app and in
-//! `x8ai` (docs/mcp.md): which servers a new session gets, which ones a later
+//! `alike` (docs/mcp.md): which servers a new session gets, which ones a later
 //! run still uses, and which can run now. The agent's side (whether it can use
 //! MCP servers, over which transports) comes from its adapter, through
 //! [`AgentMcp`], so this crate does not depend on the agents.
 
 use std::path::Path;
 
-use x8ai_core::id::IntegrationId;
-use x8ai_core::mcp::{McpServer, McpTransportKind};
-use x8ai_secrets::SecretStore;
+use alike_core::id::IntegrationId;
+use alike_core::mcp::{McpServer, McpTransportKind};
+use alike_secrets::SecretStore;
 
 use crate::environment::secret_account;
 use crate::session::{Prepared, SelectError, attach, prepare, still_attached};

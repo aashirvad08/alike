@@ -1,21 +1,21 @@
-//! Terminal commands: the IPC face of `x8ai-pty`.
+//! Terminal commands: the IPC face of `alike-pty`.
 //!
 //! The webview can only start the user's login shell, never a program of its
 //! choosing, in a directory it cannot choose either: the open workspace's root, or
 //! the home directory. (A confirmed add-on install, `addon_install`, is the
 //! other session it can start; its commands are the app's own.) It refers to sessions by id afterwards. Every argument is
-//! validated here or in `x8ai-pty`.
+//! validated here or in `alike-pty`.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request};
-use tauri::{AppHandle, State};
-use x8ai_core::error::{CommandError, ErrorCode};
-use x8ai_core::terminal::{
+use alike_core::error::{CommandError, ErrorCode};
+use alike_core::terminal::{
     SESSION_ID_HEADER, SessionId, TerminalEvent, TerminalExit, TerminalInfo, TerminalSize,
 };
-use x8ai_pty::{ACK_BYTES, Program, Session, SessionEvents, Sessions};
+use alike_pty::{ACK_BYTES, Program, Session, SessionEvents, Sessions};
+use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request};
+use tauri::{AppHandle, State};
 
 use crate::workspace::Workspaces;
 
@@ -196,8 +196,8 @@ pub fn terminal_close(id: SessionId, terminals: State<'_, Terminals>) -> Result<
     terminals.0.close(id).map_err(command_error)
 }
 
-pub(crate) fn command_error(error: x8ai_pty::Error) -> CommandError {
-    use x8ai_pty::Error;
+pub(crate) fn command_error(error: alike_pty::Error) -> CommandError {
+    use alike_pty::Error;
     let code = match &error {
         Error::InvalidSize(_) | Error::Exited => ErrorCode::InvalidInput,
         Error::NotFound(_) => ErrorCode::NotFound,

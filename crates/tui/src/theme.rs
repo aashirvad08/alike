@@ -1,5 +1,5 @@
 //! Colors: the app's own palette (src/app/app.css, src/terminal/theme.ts),
-//! dark or light as macOS is, painted by x8ai so it looks the same in every
+//! dark or light as macOS is, painted by alike so it looks the same in every
 //! terminal (ADR 0025). Exact where the terminal shows 24-bit color, else the
 //! nearest of its 256 colors.
 

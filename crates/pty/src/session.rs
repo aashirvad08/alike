@@ -4,11 +4,11 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use alike_core::terminal::{SessionId, TerminalExit, TerminalSize};
 use nix::errno::Errno;
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
 use portable_pty::{ChildKiller, MasterPty, PtySize, native_pty_system};
-use x8ai_core::terminal::{SessionId, TerminalExit, TerminalSize};
 
 use crate::command::Program;
 

@@ -18,9 +18,9 @@ env:
 jobs:
   portable:
     # Everything that must stay platform-independent: the frontend and the
-    # Tauri-free crates (x8ai-core; x8ai-pty against real Linux PTYs;
-    # x8ai-workspace against a real filesystem and inotify; x8ai-git and
-    # x8ai-agents against real repositories, with dash as /bin/sh).
+    # Tauri-free crates (alike-core; alike-pty against real Linux PTYs;
+    # alike-workspace against a real filesystem and inotify; alike-git and
+    # alike-agents against real repositories, with dash as /bin/sh).
     name: Frontend and portable crates (Linux)
     runs-on: ubuntu-latest
     steps:
@@ -39,11 +39,11 @@ jobs:
       - run: pnpm test
 
       - run: cargo fmt --all --check
-      - run: cargo clippy -p x8ai-core -p x8ai-pty -p x8ai-workspace -p x8ai-git -p x8ai-secrets -p x8ai-providers -p x8ai-mcp -p x8ai-agents -p x8ai-skills -p x8ai-catalog --all-targets -- -D warnings
+      - run: cargo clippy -p alike-core -p alike-pty -p alike-workspace -p alike-git -p alike-secrets -p alike-providers -p alike-mcp -p alike-agents -p alike-skills -p alike-catalog --all-targets -- -D warnings
       - name: cargo test
         run: |
           set -o pipefail
-          cargo test -p x8ai-core -p x8ai-pty -p x8ai-workspace -p x8ai-git -p x8ai-secrets -p x8ai-providers -p x8ai-mcp -p x8ai-agents -p x8ai-skills -p x8ai-catalog 2>&1 | tee cargo-test.log
+          cargo test -p alike-core -p alike-pty -p alike-workspace -p alike-git -p alike-secrets -p alike-providers -p alike-mcp -p alike-agents -p alike-skills -p alike-catalog 2>&1 | tee cargo-test.log
       - name: Name the failing tests
         if: failure()
         run: scripts/ci/annotate-test-failures.sh cargo-test.log

@@ -15,9 +15,9 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
+use alike_core::app::AppEvent;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
-use x8ai_core::app::AppEvent;
 
 use crate::addons::Addons;
 use crate::agents::Agents;

@@ -1,5 +1,5 @@
 [package]
-name = "x8ai-mcp"
+name = "alike-mcp"
 description = "MCP servers: the registry, approvals, environment policy, and session-owned stdio server processes behind a private socket. No Tauri."
 version.workspace = true
 edition.workspace = true
@@ -7,9 +7,9 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-x8ai-core.workspace = true
-x8ai-workspace.workspace = true
-x8ai-secrets.workspace = true
+alike-core.workspace = true
+alike-workspace.workspace = true
+alike-secrets.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -20,6 +20,6 @@ nix = { workspace = true, features = ["signal", "socket"] }
 [dev-dependencies]
 tempfile.workspace = true
 # The live test (ignored by default) runs a real agent with a server.
-x8ai-agents.workspace = true
-x8ai-providers.workspace = true
-x8ai-pty.workspace = true
+alike-agents.workspace = true
+alike-providers.workspace = true
+alike-pty.workspace = true

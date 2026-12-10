@@ -1,5 +1,5 @@
 [package]
-name = "x8ai-addons"
+name = "alike-addons"
 description = "Add-ons: the built-in list of command-line tools a space's terminals can use, how each is found and installed, and the zsh setup that turns them on in one space only. Runs nothing itself. No Tauri."
 version.workspace = true
 edition.workspace = true
@@ -7,7 +7,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-x8ai-core.workspace = true
+alike-core.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

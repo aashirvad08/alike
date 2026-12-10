@@ -141,7 +141,7 @@ function fakeNative() {
   };
   const notFound = (path: string) => new NativeError("x", "notFound", `"${path}" does not exist`);
   const native: NativeClient = {
-    getAppInfo: async () => ({ name: "x8ai", version: "0", os: "macos", arch: "aarch64", userName: "Ada Lovelace" }),
+    getAppInfo: async () => ({ name: "alike", version: "0", os: "macos", arch: "aarch64", userName: "Ada Lovelace" }),
     subscribeApp: async (listener) => void (state.appListener = listener),
     setUnsavedChanges: async (unsaved) => void (state.unsaved = unsaved),
     quit: async () => void (state.quit = true),
@@ -297,8 +297,8 @@ function fakeNative() {
         agent,
         name: "Claude Code",
         workspace: open.root,
-        cwd: state.git ? `/Users/me/.x8ai/worktrees/project-1/${agent}-${id}` : open.root,
-        worktree: state.git ? { branch, base: "a".repeat(40), path: `/Users/me/.x8ai/worktrees/project-1/${agent}-${id}` } : null,
+        cwd: state.git ? `/Users/me/.alike/worktrees/project-1/${agent}-${id}` : open.root,
+        worktree: state.git ? { branch, base: "a".repeat(40), path: `/Users/me/.alike/worktrees/project-1/${agent}-${id}` } : null,
         startedAt: 0,
         state: { state: "notRunning" },
         terminal: null,
@@ -1157,11 +1157,11 @@ describe("Workbench models", () => {
     const { workbench } = await opened();
     await workbench.providers.load();
 
-    await expect(workbench.saveProviderKey("anthropic", "sk-x8ai-test-invalid")).resolves.toBe(true);
+    await expect(workbench.saveProviderKey("anthropic", "sk-alike-test-invalid")).resolves.toBe(true);
     expect(workbench.providers.find("anthropic")?.credential).toBe("inKeychain");
     // Neither the store nor any message holds the key.
-    expect(JSON.stringify(workbench.providers.get())).not.toContain("sk-x8ai-test");
-    expect(JSON.stringify(workbench.notifications.get())).not.toContain("sk-x8ai-test");
+    expect(JSON.stringify(workbench.providers.get())).not.toContain("sk-alike-test");
+    expect(JSON.stringify(workbench.notifications.get())).not.toContain("sk-alike-test");
 
     workbench.removeProviderKey("anthropic");
     await answer(workbench, "cancel");
@@ -1174,7 +1174,7 @@ describe("Workbench models", () => {
   it("reports a refused key without repeating it", async () => {
     const { workbench } = await opened();
     await workbench.providers.load();
-    await expect(workbench.saveProviderKey("anthropic", "sk-x8ai\nsecret")).resolves.toBe(false);
+    await expect(workbench.saveProviderKey("anthropic", "sk-alike\nsecret")).resolves.toBe(false);
     const messages = workbench.notifications.get().map((n) => n.message);
     expect(messages).toEqual(["Could not save the Anthropic key: the key contains control characters"]);
     expect(workbench.providers.find("anthropic")?.credential).toBe("missing");
@@ -1232,10 +1232,10 @@ describe("Workbench MCP servers", () => {
     await expect(workbench.addMcpServer(github)).resolves.toBe(true);
     expect(workbench.mcp.find("github")?.configured).toBe(false);
 
-    await expect(workbench.saveMcpSecret("github", "GITHUB_PERSONAL_ACCESS_TOKEN", "ghp_x8ai_test_invalid")).resolves.toBe(true);
+    await expect(workbench.saveMcpSecret("github", "GITHUB_PERSONAL_ACCESS_TOKEN", "ghp_alike_test_invalid")).resolves.toBe(true);
     expect(workbench.mcp.find("github")?.secrets[0]?.state).toBe("inKeychain");
-    expect(JSON.stringify(workbench.mcp.get())).not.toContain("ghp_x8ai");
-    expect(JSON.stringify(workbench.notifications.get())).not.toContain("ghp_x8ai");
+    expect(JSON.stringify(workbench.mcp.get())).not.toContain("ghp_alike");
+    expect(JSON.stringify(workbench.notifications.get())).not.toContain("ghp_alike");
 
     workbench.removeMcpServer("github");
     await answer(workbench, "cancel");
@@ -1250,10 +1250,10 @@ describe("Workbench MCP servers", () => {
     const { workbench } = await opened();
     await expect(workbench.addMcpServer({ ...github, transport: { kind: "stdio", command: "npx -y server", args: [] } })).resolves.toBe(false);
     await workbench.addMcpServer(github);
-    await expect(workbench.saveMcpSecret("github", "GITHUB_PERSONAL_ACCESS_TOKEN", "ghp_x8ai\nsecret")).resolves.toBe(false);
+    await expect(workbench.saveMcpSecret("github", "GITHUB_PERSONAL_ACCESS_TOKEN", "ghp_alike\nsecret")).resolves.toBe(false);
     const messages = workbench.notifications.get().map((n) => n.message);
     expect(messages[0]).toContain("must be one program name");
-    expect(messages.join(" ")).not.toContain("ghp_x8ai");
+    expect(messages.join(" ")).not.toContain("ghp_alike");
   });
 
   it("launches with chosen session servers: approved and created together", async () => {
@@ -1365,10 +1365,10 @@ describe("Workbench catalog", () => {
   it("adds, edits and removes the user's skills through the skill registry, asking before removing", async () => {
     const { workbench, state } = await opened();
     await expect(
-      workbench.addSkill({ name: "Keys", description: "", instructions: "Use api_key sk-x8ai-test", allowedTools: [], scope: "session" }),
+      workbench.addSkill({ name: "Keys", description: "", instructions: "Use api_key sk-alike-test", allowedTools: [], scope: "session" }),
     ).resolves.toBe(false);
     expect(workbench.notifications.get().at(-1)?.message).toContain("must not hold secrets");
-    expect(JSON.stringify(workbench.notifications.get())).not.toContain("sk-x8ai-test");
+    expect(JSON.stringify(workbench.notifications.get())).not.toContain("sk-alike-test");
 
     const input = { name: "HEP analysis", description: "", instructions: "Use ROOT conventions.", allowedTools: [], scope: "session" as const };
     await expect(workbench.addSkill(input)).resolves.toBe(true);
@@ -1581,7 +1581,7 @@ describe("Workbench context between sessions", () => {
       agent,
       name,
       workspace: "/Users/me/project",
-      cwd: `/Users/me/.x8ai/worktrees/project-1/${agent}-${id}`,
+      cwd: `/Users/me/.alike/worktrees/project-1/${agent}-${id}`,
       worktree: { branch: `agent/${agent}/2026100${id}-101500-abcdef`, base: "a".repeat(40), path: `/w/${id}` },
       startedAt: 0,
       state: { state: "notRunning" },

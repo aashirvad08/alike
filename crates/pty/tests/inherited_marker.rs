@@ -6,8 +6,8 @@
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use x8ai_core::terminal::{TerminalExit, TerminalSize};
-use x8ai_pty::{Environment, Program, SessionEvents, Sessions};
+use alike_core::terminal::{TerminalExit, TerminalSize};
+use alike_pty::{Environment, Program, SessionEvents, Sessions};
 
 #[derive(Default)]
 struct Recorder {
@@ -48,7 +48,7 @@ fn a_shell_opened_by_an_app_started_from_claude_code_is_not_its_child() {
     // reads the environment while it changes.
     unsafe {
         std::env::set_var("CLAUDE_CODE_CHILD_SESSION", "1");
-        std::env::set_var("X8AI_INHERITED_TEST", "kept");
+        std::env::set_var("ALIKE_INHERITED_TEST", "kept");
     }
     let sessions = Sessions::default();
     let size = TerminalSize {
@@ -72,7 +72,7 @@ fn a_shell_opened_by_an_app_started_from_claude_code_is_not_its_child() {
         // Computed output, so the echoed input cannot match.
         session
             .write(
-                b"printf 'marker=%s other=%s sum=%s\\n' \"${CLAUDE_CODE_CHILD_SESSION-absent}\" \"$X8AI_INHERITED_TEST\" \"$((40 + 2))\"\n"
+                b"printf 'marker=%s other=%s sum=%s\\n' \"${CLAUDE_CODE_CHILD_SESSION-absent}\" \"$ALIKE_INHERITED_TEST\" \"$((40 + 2))\"\n"
                     .to_vec(),
             )
             .unwrap();

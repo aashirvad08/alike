@@ -1,9 +1,9 @@
-//! `x8ai` end to end, step 3: an agent launched from the Agents panel, after
+//! `alike` end to end, step 3: an agent launched from the Agents panel, after
 //! trusting the folder and allowing the agent; its session's worktree,
 //! review, restart, stop and removal; and trust taken back.
 //!
 //! The agent is a script named `claude`, the program the built-in Claude Code
-//! definition runs, found on the test's `PATH`, which agents get as `x8ai`
+//! definition runs, found on the test's `PATH`, which agents get as `alike`
 //! has it.
 
 mod common;
@@ -13,7 +13,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
-use common::{CTRL_G, X8ai};
+use common::{Alike, CTRL_G};
 
 fn script(path: &Path, text: &str) {
     fs::write(path, text).unwrap();
@@ -58,7 +58,7 @@ fn an_agent_is_trusted_allowed_run_reviewed_and_removed() {
            esac\n\
          done\n",
     );
-    let mut x8ai = X8ai::start_with(
+    let mut alike = Alike::start_with(
         &home,
         &["proj"],
         &[
@@ -69,11 +69,11 @@ fn an_agent_is_trusted_allowed_run_reviewed_and_removed() {
             ("GIT_CONFIG_GLOBAL", "/dev/null".to_owned()),
         ],
     );
-    x8ai.wait_for_space("proj  Untrusted");
+    alike.wait_for_space("proj  Untrusted");
 
     // Ctrl-g a: the panel, drawn whole (a read can end partway through it).
-    x8ai.keys(&format!("{CTRL_G}a"));
-    x8ai.wait_until("the Agents panel", |s| {
+    alike.keys(&format!("{CTRL_G}a"));
+    alike.wait_until("the Agents panel", |s| {
         s.contains("Claude Code  installed")
             && s.contains("○ not trusted")
             && s.contains("each session: a worktree")
@@ -81,60 +81,60 @@ fn an_agent_is_trusted_allowed_run_reviewed_and_removed() {
     });
 
     // Enter: trust the folder first, then allow the agent, with its program.
-    x8ai.keys("\r");
-    x8ai.wait_until("trust asked", |s| {
+    alike.keys("\r");
+    alike.wait_until("trust asked", |s| {
         s.contains("Trust “proj”?") && s.contains("y trust")
     });
-    x8ai.keys("y");
-    let screen = x8ai.wait_until("the approval asked", |s| {
+    alike.keys("y");
+    let screen = alike.wait_until("the approval asked", |s| {
         s.contains("Allow Claude Code to work in “proj”?") && s.contains("y allow")
     });
     assert!(screen.contains("bin/claude"), "{screen}");
     assert!(screen.contains("worktree of its own"), "{screen}");
-    x8ai.keys("y");
+    alike.keys("y");
 
     // It runs in a worktree of its own, in a tab of its own.
-    let screen = x8ai.wait_for("FAKE-CLAUDE in proj-");
+    let screen = alike.wait_for("FAKE-CLAUDE in proj-");
     assert!(screen.contains(" 2 Claude Code "), "{screen}");
-    let approvals = fs::read_to_string(home.join(".x8ai-data/agent-approvals.json")).unwrap();
+    let approvals = fs::read_to_string(home.join(".alike-data/agent-approvals.json")).unwrap();
     assert!(approvals.contains("claude-code"), "{approvals}");
-    x8ai.keys("change\r");
-    x8ai.wait_for("CHANGED");
-    x8ai.keys("commit\r");
-    x8ai.wait_for("COMMITTED");
-    x8ai.keys("dirty\r");
-    x8ai.wait_for("DIRTIED");
+    alike.keys("change\r");
+    alike.wait_for("CHANGED");
+    alike.keys("commit\r");
+    alike.wait_for("COMMITTED");
+    alike.keys("dirty\r");
+    alike.wait_for("DIRTIED");
     // The user's working tree is not touched.
     assert!(!proj.join("agent.txt").exists());
     assert_eq!(git(&proj, &["status", "--porcelain"]), "");
 
     // The session, and what it changed, in a pager of its own.
-    x8ai.keys(&format!("{CTRL_G}a"));
-    x8ai.wait_for("Claude Code  running");
-    x8ai.keys("G");
-    x8ai.keys("c");
-    let screen = x8ai.wait_for("1 commit · changes not committed");
+    alike.keys(&format!("{CTRL_G}a"));
+    alike.wait_for("Claude Code  running");
+    alike.keys("G");
+    alike.keys("c");
+    let screen = alike.wait_for("1 commit · changes not committed");
     assert!(screen.contains("agent.txt"), "{screen}");
     assert!(screen.contains("dirty.txt"), "{screen}");
     assert!(screen.contains("+hi"), "{screen}");
-    x8ai.keys("q");
-    x8ai.wait_until("the review closed", |s| !s.contains("changes: Claude Code"));
+    alike.keys("q");
+    alike.wait_until("the review closed", |s| !s.contains("changes: Claude Code"));
 
     // The agent ends: its pane stays, and Enter runs it again.
-    x8ai.keys(&format!("{CTRL_G}a"));
-    x8ai.keys("G\r");
-    x8ai.keys("quit\r");
-    x8ai.wait_for("Claude Code exited with 0. Enter runs it again");
-    x8ai.keys("\r");
-    x8ai.wait_until("the agent running again", |s| {
+    alike.keys(&format!("{CTRL_G}a"));
+    alike.keys("G\r");
+    alike.keys("quit\r");
+    alike.wait_for("Claude Code exited with 0. Enter runs it again");
+    alike.keys("\r");
+    alike.wait_until("the agent running again", |s| {
         !s.contains("exited with 0") && s.contains("FAKE-CLAUDE in proj-")
     });
 
     // s stops it; the session and its worktree stay.
-    x8ai.keys(&format!("{CTRL_G}a"));
-    x8ai.keys("Gs");
-    x8ai.wait_for("Claude Code was ended by");
-    let worktrees = home.join(".x8ai/worktrees");
+    alike.keys(&format!("{CTRL_G}a"));
+    alike.keys("Gs");
+    alike.wait_for("Claude Code was ended by");
+    let worktrees = home.join(".alike/worktrees");
     let repo_dir = fs::read_dir(&worktrees)
         .unwrap()
         .next()
@@ -149,14 +149,14 @@ fn an_agent_is_trusted_allowed_run_reviewed_and_removed() {
 
     // d removes it, saying what goes: its uncommitted change; its branch and
     // commit stay.
-    x8ai.keys("d");
-    let screen = x8ai.wait_until("removal asked", |s| {
+    alike.keys("d");
+    let screen = alike.wait_until("removal asked", |s| {
         s.contains("Remove this Claude Code session?") && s.contains("y remove")
     });
     assert!(screen.contains("not committed are discarded"), "{screen}");
     assert!(screen.contains("keeps its 1"), "{screen}");
-    x8ai.keys("y");
-    x8ai.wait_for("Removed. Its branch agent/claude-code/");
+    alike.keys("y");
+    alike.wait_for("Removed. Its branch agent/claude-code/");
     assert!(
         !fs::read_dir(&repo_dir)
             .unwrap()
@@ -166,32 +166,32 @@ fn an_agent_is_trusted_allowed_run_reviewed_and_removed() {
 
     // A session whose pane is closed while its agent runs: the panel shows it
     // ended by itself, and it can be removed at once.
-    x8ai.keys("g\r");
-    x8ai.wait_until("a second session", |s| {
+    alike.keys("g\r");
+    alike.wait_until("a second session", |s| {
         s.contains(" 2 Claude Code ") && s.contains("FAKE-CLAUDE in proj-")
     });
-    x8ai.keys(&format!("{CTRL_G}x"));
-    x8ai.wait_until("stop asked", |s| {
+    alike.keys(&format!("{CTRL_G}x"));
+    alike.wait_until("stop asked", |s| {
         s.contains("Stop Claude Code?") && s.contains("y stop")
     });
-    x8ai.keys("y");
-    x8ai.keys(&format!("{CTRL_G}a"));
-    x8ai.wait_for("Claude Code  stopped");
-    x8ai.keys("Gd");
-    x8ai.wait_until("removal asked", |s| s.contains("y remove"));
-    x8ai.keys("y");
-    x8ai.wait_for("Removed.");
+    alike.keys("y");
+    alike.keys(&format!("{CTRL_G}a"));
+    alike.wait_for("Claude Code  stopped");
+    alike.keys("Gd");
+    alike.wait_until("removal asked", |s| s.contains("y remove"));
+    alike.keys("y");
+    alike.wait_for("Removed.");
 
     // t takes trust back, and the approval with it.
-    x8ai.keys("t");
-    x8ai.wait_until("untrust asked", |s| {
+    alike.keys("t");
+    alike.wait_until("untrust asked", |s| {
         s.contains("Stop trusting “proj”?") && s.contains("y stop trusting")
     });
-    x8ai.keys("y");
-    x8ai.wait_for("○ not trusted");
-    let approvals = fs::read_to_string(home.join(".x8ai-data/agent-approvals.json")).unwrap();
+    alike.keys("y");
+    alike.wait_for("○ not trusted");
+    let approvals = fs::read_to_string(home.join(".alike-data/agent-approvals.json")).unwrap();
     assert!(!approvals.contains("claude-code"), "{approvals}");
 
-    x8ai.keys(&format!("{CTRL_G}q"));
-    assert_eq!(x8ai.wait_for_exit().code, 0);
+    alike.keys(&format!("{CTRL_G}q"));
+    assert_eq!(alike.wait_for_exit().code, 0);
 }

@@ -1,13 +1,13 @@
 //! Handing context from agent sessions to another (ADR 0027): the text the
 //! user sends, word for word what the app composes (`src/agents/context.ts`),
-//! from what `x8ai` knows about each session. Nothing here reads an agent's
+//! from what `alike` knows about each session. Nothing here reads an agent's
 //! own files or transcripts: only its changes (from Git) and what its pane
 //! shows. Lengths are counted in characters.
 
 use std::collections::HashMap;
 
-use x8ai_agents::AgentSession;
-use x8ai_git::{Changes, FileStatus};
+use alike_agents::AgentSession;
+use alike_git::{Changes, FileStatus};
 
 /// Most diff text taken from one session.
 pub const MAX_DIFF_CHARS: usize = 40_000;
@@ -249,7 +249,7 @@ fn changes_section(source: &Source) -> Vec<String> {
 /// The context text for the chosen sources and the user's note.
 pub fn compose(sources: &[Source], note: &str) -> String {
     let mut parts: Vec<String> = vec![
-        "Context from other agent sessions in this workspace, shared by the user in x8ai Workspace."
+        "Context from other agent sessions in this workspace, shared by the user in alike."
             .to_owned(),
         "Use it to continue their work; ask the user if anything is unclear.".to_owned(),
     ];
@@ -339,7 +339,7 @@ mod tests {
     // The app's own tests (`src/agents/context.test.ts`), with the same
     // expectations.
     use super::*;
-    use x8ai_git::ChangedFile;
+    use alike_git::ChangedFile;
 
     fn diff() -> String {
         [
@@ -447,7 +447,7 @@ mod tests {
     #[test]
     fn the_whole_text_is_the_apps() {
         // What the app's composeContext returns for the same choices.
-        let app = r####"Context from other agent sessions in this workspace, shared by the user in x8ai Workspace.
+        let app = r####"Context from other agent sessions in this workspace, shared by the user in alike.
 Use it to continue their work; ask the user if anything is unclear.
 
 ## Claude Code (agent/claude-code/20261002-101500-abcdef)

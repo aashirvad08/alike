@@ -12,7 +12,7 @@
 //! verifies or installs anything, and [`Metadata::parse`] refuses metadata that
 //! claims to be remote, so nothing can pass itself off as verified.
 
-use x8ai_core::catalog::CatalogSource;
+use alike_core::catalog::CatalogSource;
 
 use crate::{Error, Metadata};
 

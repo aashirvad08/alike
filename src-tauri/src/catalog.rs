@@ -9,10 +9,10 @@
 //! as saved or not, by their own systems, and never read. Acting on an item goes
 //! through the command of the system that owns it.
 
+use alike_catalog::{Facts, Metadata, assemble};
+use alike_core::catalog::CatalogList;
+use alike_core::error::{CommandError, ErrorCode};
 use tauri::{AppHandle, Manager};
-use x8ai_catalog::{Facts, Metadata, assemble};
-use x8ai_core::catalog::CatalogList;
-use x8ai_core::error::{CommandError, ErrorCode};
 
 use crate::agents::{Agents, agent_statuses, definitions, login_environment};
 use crate::mcp::Mcp;
@@ -35,7 +35,7 @@ pub async fn catalog_list(app: AppHandle) -> Result<CatalogList, CommandError> {
             &providers,
         );
         let provider_statuses = providers.statuses();
-        let path = x8ai_agents::environment::var(&environment.vars, "PATH");
+        let path = alike_agents::environment::var(&environment.vars, "PATH");
         let mcp = app.state::<Mcp>().statuses(path, &definitions);
         let skills = app.state::<Skills>().statuses(&definitions);
         Ok(assemble(

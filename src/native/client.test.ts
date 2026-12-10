@@ -7,7 +7,7 @@ import type { TerminalInfo } from "../contracts/generated/TerminalInfo";
 import { createNativeClient, type Invoke, type InvokeArgs, type InvokeOptions, SESSION_ID_HEADER } from "./client";
 import { NativeError } from "./errors";
 
-const info: AppInfo = { name: "x8ai Workspace", version: "0.1.0", os: "macos", arch: "aarch64", userName: "Ada Lovelace" };
+const info: AppInfo = { name: "alike", version: "0.1.0", os: "macos", arch: "aarch64", userName: "Ada Lovelace" };
 
 interface Call {
   command: string;
@@ -171,7 +171,7 @@ describe("native client workspace commands", () => {
 
 describe("native client agent commands", () => {
   it("runs an agent session with a session channel and names it by id only", async () => {
-    const created: TerminalInfo = { id: 9, program: "/Users/me/.local/bin/claude", cwd: "/Users/me/.x8ai/worktrees/p/claude-code-1", ackBytes: 65536 };
+    const created: TerminalInfo = { id: 9, program: "/Users/me/.local/bin/claude", cwd: "/Users/me/.alike/worktrees/p/claude-code-1", ackBytes: 65536 };
     const { calls, channels, client } = bridge(() => created);
     const output: Uint8Array[] = [];
 
@@ -227,19 +227,19 @@ describe("native client provider commands", () => {
   it("sends a key once, to save it, and has no way to read one back", async () => {
     const { calls, client } = bridge();
     await client.listProviders(true);
-    await client.setProviderCredential("anthropic", "sk-x8ai-test-invalid");
+    await client.setProviderCredential("anthropic", "sk-alike-test-invalid");
     await client.removeProviderCredential("anthropic");
     await client.addProviderModel("ollama", "qwen3-coder:30b");
     await client.removeProviderModel("ollama", "qwen3-coder:30b");
     expect(calls.map(({ command, args }) => ({ command, args }))).toEqual([
       { command: "provider_list", args: { checkLocal: true } },
-      { command: "provider_set_credential", args: { provider: "anthropic", key: "sk-x8ai-test-invalid" } },
+      { command: "provider_set_credential", args: { provider: "anthropic", key: "sk-alike-test-invalid" } },
       { command: "provider_remove_credential", args: { provider: "anthropic" } },
       { command: "provider_add_model", args: { provider: "ollama", model: "qwen3-coder:30b" } },
       { command: "provider_remove_model", args: { provider: "ollama", model: "qwen3-coder:30b" } },
     ]);
     const methods = Object.keys(client).filter((name) => /credential|key|secret/i.test(name));
-    // Secrets can be saved and removed, provider keys and MCP secrets alike; never read.
+    // Provider keys and MCP secrets can both be saved and removed; never read.
     expect(methods.sort()).toEqual(["removeMcpSecret", "removeProviderCredential", "setMcpSecret", "setProviderCredential"]);
   });
 });

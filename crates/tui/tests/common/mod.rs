@@ -1,7 +1,7 @@
-//! Drives the real `x8ai` binary on a PTY: its screen is read back through
+//! Drives the real `alike` binary on a PTY: its screen is read back through
 //! the same emulator the panes use, and keys and mouse reports are typed into
 //! it. A home folder and a data folder of its own keep it away from the user's,
-//! and its background `x8ai` (`~/.x8ai/server` in that home) from theirs; it
+//! and its background `alike` (`~/.alike/server` in that home) from theirs; it
 //! is stopped when the test is done with it.
 
 #![allow(dead_code)]
@@ -19,8 +19,8 @@ use alacritty_terminal::index::{Column, Line, Point};
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::{Config, Term};
 use alacritty_terminal::vte::ansi::Processor;
-use x8ai_core::terminal::{TerminalExit, TerminalSize};
-use x8ai_pty::{Environment, Program, Session, SessionEvents, Sessions};
+use alike_core::terminal::{TerminalExit, TerminalSize};
+use alike_pty::{Environment, Program, Session, SessionEvents, Sessions};
 
 pub const TIMEOUT: Duration = Duration::from_secs(15);
 pub const SIZE: TerminalSize = TerminalSize {
@@ -69,8 +69,8 @@ impl Dimensions for Grid {
     }
 }
 
-/// `x8ai` running in a terminal of its own.
-pub struct X8ai {
+/// `alike` running in a terminal of its own.
+pub struct Alike {
     _sessions: Sessions,
     session: Arc<Session>,
     events: Receiver<Event>,
@@ -79,11 +79,11 @@ pub struct X8ai {
     listener: Listener,
     exit: Option<TerminalExit>,
     home: PathBuf,
-    /// Leave the background `x8ai` running when this is dropped.
+    /// Leave the background `alike` running when this is dropped.
     keep_server: bool,
 }
 
-impl X8ai {
+impl Alike {
     pub fn start(home: &Path, args: &[&str]) -> Self {
         Self::start_with(home, args, &[])
     }
@@ -104,8 +104,8 @@ impl X8ai {
             ("SHELL".into(), "/bin/sh".into()),
             ("LANG".into(), "en_US.UTF-8".into()),
             (
-                "X8AI_DATA_DIR".into(),
-                home.join(".x8ai-data").display().to_string(),
+                "ALIKE_DATA_DIR".into(),
+                home.join(".alike-data").display().to_string(),
             ),
         ];
         for (name, value) in more {
@@ -113,7 +113,7 @@ impl X8ai {
             env.push(((*name).to_owned(), value.clone()));
         }
         let program = Program::Exec {
-            program: env!("CARGO_BIN_EXE_x8ai").into(),
+            program: env!("CARGO_BIN_EXE_alike").into(),
             args: args.iter().map(Into::into).collect(),
             cwd: Some(cwd.to_owned()),
             env: Environment::Exactly(env),
@@ -137,7 +137,7 @@ impl X8ai {
     }
 
     /// Closes its terminal, as closing the window does, and leaves the
-    /// background `x8ai` running.
+    /// background `alike` running.
     pub fn hang_up(mut self) {
         self.keep_server = true;
         self.session.close();
@@ -145,14 +145,14 @@ impl X8ai {
         while !self.session.has_exited() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert!(self.session.has_exited(), "x8ai did not end when hung up");
+        assert!(self.session.has_exited(), "alike did not end when hung up");
     }
 
     pub fn keys(&self, text: &str) {
         self.session.write(text.as_bytes().to_vec()).unwrap();
     }
 
-    /// Handles one event from `x8ai`, waiting at most until `deadline`.
+    /// Handles one event from `alike`, waiting at most until `deadline`.
     pub fn pump(&mut self, deadline: Instant) -> bool {
         match self
             .events
@@ -222,25 +222,29 @@ impl X8ai {
         }
     }
 
-    /// Waits until a space is shown (its tab bar, " x8ai <name>", on top)
+    /// Waits until a space is shown (its tab bar, " alike <name>", on top)
     /// with `status` in its status bar, such as "proj  Untrusted"; the
     /// Welcome's status bar says the same, so it alone is not enough.
     pub fn wait_for_space(&mut self, status: &str) -> String {
         self.wait_until(&format!("the space with {status:?}"), |s| {
-            s.starts_with(" x8ai ") && s.contains(status)
+            s.starts_with(" alike ") && s.contains(status)
         })
     }
 
     pub fn wait_for_exit(&mut self) -> TerminalExit {
         let deadline = Instant::now() + TIMEOUT;
         while self.exit.is_none() {
-            assert!(self.pump(deadline), "x8ai did not quit:\n{}", self.screen());
+            assert!(
+                self.pump(deadline),
+                "alike did not quit:\n{}",
+                self.screen()
+            );
         }
         self.exit.clone().unwrap()
     }
 }
 
-impl X8ai {
+impl Alike {
     /// Where `needle` is on the screen: its column and row, from 0.
     pub fn find(&self, needle: &str) -> Option<(usize, usize)> {
         self.screen().lines().enumerate().find_map(|(row, line)| {
@@ -280,7 +284,7 @@ impl X8ai {
     }
 }
 
-impl Drop for X8ai {
+impl Drop for Alike {
     fn drop(&mut self) {
         if !self.keep_server {
             stop_server(&self.home);
@@ -288,9 +292,9 @@ impl Drop for X8ai {
     }
 }
 
-/// The background `x8ai` of `home`, while it runs.
+/// The background `alike` of `home`, while it runs.
 pub fn server_pid(home: &Path) -> Option<i32> {
-    let pid = std::fs::read_to_string(home.join(".x8ai/server/pid"))
+    let pid = std::fs::read_to_string(home.join(".alike/server/pid"))
         .ok()?
         .trim()
         .parse::<i32>()
@@ -300,7 +304,7 @@ pub fn server_pid(home: &Path) -> Option<i32> {
         .then_some(pid)
 }
 
-/// Stops the background `x8ai` of `home`, if one runs.
+/// Stops the background `alike` of `home`, if one runs.
 pub fn stop_server(home: &Path) {
     use nix::sys::signal::{Signal, kill};
     let Some(pid) = server_pid(home) else {

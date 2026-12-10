@@ -7,7 +7,7 @@ import { Home, matchRecent, parseCommand, suggestionsFor } from "./home";
 
 const recent: RecentWorkspace[] = [
   { id: null, root: "/Users/me/gymRL", name: "gymRL", available: true },
-  { id: null, root: "/Users/me/work/x8ai-workspace", name: "x8ai-workspace", available: true },
+  { id: null, root: "/Users/me/work/alike-workspace", name: "alike-workspace", available: true },
   { id: null, root: "/Users/me/old/gymRL", name: "gymRL", available: false },
   { id: null, root: "/Users/me/labs/app", name: "app", available: true },
   { id: null, root: "/Users/me/web/app", name: "app", available: true },
@@ -32,7 +32,7 @@ describe("welcome commands", () => {
     expect(suggestionsFor("/h", recent).map((s) => s.label)).toEqual(["/home"]);
     expect(suggestionsFor("/cd ", recent).map((s) => s.detail)).toEqual([
       "/Users/me/gymRL",
-      "/Users/me/work/x8ai-workspace",
+      "/Users/me/work/alike-workspace",
       "/Users/me/labs/app",
       "/Users/me/web/app",
     ]);
@@ -43,7 +43,7 @@ describe("welcome commands", () => {
   it("matches a folder by its path, its end or its name, among available spaces", () => {
     expect(matchRecent("gymRL", recent).map((r) => r.root)).toEqual(["/Users/me/gymRL"]);
     expect(matchRecent("~/gymRL/", recent).map((r) => r.root)).toEqual(["/Users/me/gymRL"]);
-    expect(matchRecent("/Users/me/work/x8ai-workspace", recent)).toHaveLength(1);
+    expect(matchRecent("/Users/me/work/alike-workspace", recent)).toHaveLength(1);
     expect(matchRecent("app", recent)).toHaveLength(2);
     expect(matchRecent("web/app", recent).map((r) => r.root)).toEqual(["/Users/me/web/app"]);
     expect(matchRecent("/Users/me/work", recent)).toEqual([]);
@@ -51,16 +51,16 @@ describe("welcome commands", () => {
     expect(matchRecent("nothing", recent)).toEqual([]);
     // A name typed in part, when only one space starts with it.
     expect(matchRecent("gym", recent).map((r) => r.root)).toEqual(["/Users/me/gymRL"]);
-    expect(matchRecent("X8AI", recent).map((r) => r.root)).toEqual(["/Users/me/work/x8ai-workspace"]);
-    expect(matchRecent("a", recent)).toHaveLength(2);
+    expect(matchRecent("ALIKE", recent).map((r) => r.root)).toEqual(["/Users/me/work/alike-workspace"]);
+    expect(matchRecent("a", recent)).toHaveLength(3);
     // A partial path is a path, never a name.
-    expect(matchRecent("work/x8", recent)).toEqual([]);
+    expect(matchRecent("work/al", recent)).toEqual([]);
   });
 });
 
 describe("Home", () => {
   it("greets the account's name unless another is chosen", async () => {
-    const home = new Home({ getAppInfo: async () => ({ name: "x8ai", version: "0", os: "macos", arch: "aarch64", userName: "Ada Lovelace" }) });
+    const home = new Home({ getAppInfo: async () => ({ name: "alike", version: "0", os: "macos", arch: "aarch64", userName: "Ada Lovelace" }) });
     expect(home.get().visible).toBe(true);
     await home.load();
     expect(home.name()).toBe("Ada Lovelace");

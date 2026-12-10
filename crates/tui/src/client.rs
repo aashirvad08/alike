@@ -1,5 +1,5 @@
-//! `x8ai` in the user's terminal (ADR 0024): it attaches to the background
-//! `x8ai`, starting it if none runs (`server.rs`), and relays. Keys, the mouse,
+//! `alike` in the user's terminal (ADR 0024): it attaches to the background
+//! `alike`, starting it if none runs (`server.rs`), and relays. Keys, the mouse,
 //! pastes and the terminal's size go there; what to draw comes back and is
 //! written to the terminal as it is. Closing the terminal ends only this
 //! process: the spaces, shells and agents keep running.
@@ -27,29 +27,29 @@ use crate::theme;
 use crate::welcome;
 use crate::wire::{self, Exit, Hello, PROTOCOL, ToClient, ToServer};
 
-/// Set in the background `x8ai`'s environment, so every program it starts
-/// has it: `x8ai` in one of its panes would attach to itself.
-const INSIDE: &str = "X8AI_INSIDE";
+/// Set in the background `alike`'s environment, so every program it starts
+/// has it: `alike` in one of its panes would attach to itself.
+const INSIDE: &str = "ALIKE_INSIDE";
 
-/// How long the background `x8ai` may take to start.
+/// How long the background `alike` may take to start.
 const START_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Mouse reports: presses and releases (1000), drags (1002), in SGR form
-/// (1006). Not every movement (1003), which would wake x8ai at each one.
+/// (1006). Not every movement (1003), which would wake alike at each one.
 const MOUSE_ON: &str = "\x1b[?1000h\x1b[?1002h\x1b[?1006h";
 const MOUSE_OFF: &str = "\x1b[?1006l\x1b[?1002l\x1b[?1000l";
 
 /// The terminal's own background and cursor colors, as they were before the
-/// background `x8ai` set the app's (OSC 111 and 112).
+/// background `alike` set the app's (OSC 111 and 112).
 const COLORS_BACK: &str = "\x1b]111\x07\x1b]112\x07";
 
 pub fn run(folder: Option<String>) -> ExitCode {
     if !io::stdin().is_terminal() || !stdout().is_terminal() {
-        eprintln!("x8ai: needs a terminal: run it in Terminal, iTerm2, Ghostty or the like.");
+        eprintln!("alike: needs a terminal: run it in Terminal, iTerm2, Ghostty or the like.");
         return ExitCode::FAILURE;
     }
     if std::env::var_os(INSIDE).is_some() {
-        eprintln!("x8ai: this terminal is inside x8ai already. Ctrl-g h shows its Welcome.");
+        eprintln!("alike: this terminal is inside alike already. Ctrl-g h shows its Welcome.");
         return ExitCode::FAILURE;
     }
     let home = std::env::home_dir().unwrap_or_else(|| "/".into());
@@ -57,7 +57,7 @@ pub fn run(folder: Option<String>) -> ExitCode {
     let stream = match connect(&paths, &home) {
         Ok(stream) => stream,
         Err(error) => {
-            eprintln!("x8ai: {error}");
+            eprintln!("alike: {error}");
             return ExitCode::FAILURE;
         }
     };
@@ -67,26 +67,26 @@ pub fn run(folder: Option<String>) -> ExitCode {
                 if code == 0 {
                     println!("{message}");
                 } else {
-                    eprintln!("x8ai: {message}");
+                    eprintln!("alike: {message}");
                 }
             }
             ExitCode::from(code)
         }
         Ok(None) => {
             eprintln!(
-                "x8ai: the background x8ai stopped unexpectedly. What it said is in {}.",
+                "alike: the background alike stopped unexpectedly. What it said is in {}.",
                 welcome::tilde(&paths.log, &home)
             );
             ExitCode::FAILURE
         }
         Err(error) => {
-            eprintln!("x8ai: {error}");
+            eprintln!("alike: {error}");
             ExitCode::FAILURE
         }
     }
 }
 
-/// Connects to the background `x8ai`, starting one if none answers.
+/// Connects to the background `alike`, starting one if none answers.
 fn connect(paths: &Paths, home: &Path) -> io::Result<UnixStream> {
     if let Ok(stream) = UnixStream::connect(&paths.socket) {
         return Ok(stream);
@@ -111,14 +111,14 @@ fn connect(paths: &Paths, home: &Path) -> io::Result<UnixStream> {
             Some(Some(status)) if status.success() => true,
             Some(Some(status)) => {
                 return Err(io::Error::other(format!(
-                    "could not start the background x8ai ({status}). What it said is in {}.",
+                    "could not start the background alike ({status}). What it said is in {}.",
                     welcome::tilde(&paths.log, home)
                 )));
             }
         };
         if Instant::now() >= deadline {
             return Err(io::Error::other(format!(
-                "the background x8ai did not start in time. What it said is in {}.",
+                "the background alike did not start in time. What it said is in {}.",
                 welcome::tilde(&paths.log, home)
             )));
         }
@@ -129,7 +129,7 @@ fn connect(paths: &Paths, home: &Path) -> io::Result<UnixStream> {
     }
 }
 
-/// Starts the background `x8ai`: this program, with nothing of the terminal.
+/// Starts the background `alike`: this program, with nothing of the terminal.
 /// It takes this environment, which agents and shells get (ADR 0022).
 fn spawn(home: &Path, log: &File) -> io::Result<Child> {
     Command::new(std::env::current_exe()?)
@@ -143,7 +143,7 @@ fn spawn(home: &Path, log: &File) -> io::Result<Child> {
 }
 
 /// Says hello, takes over the terminal, and relays until told to end.
-/// `None` when the background `x8ai` went away without a word.
+/// `None` when the background `alike` went away without a word.
 fn attach(stream: UnixStream, folder: Option<String>, home: &Path) -> io::Result<Option<Exit>> {
     let hello = Hello {
         protocol: PROTOCOL,
@@ -196,7 +196,7 @@ fn attach(stream: UnixStream, folder: Option<String>, home: &Path) -> io::Result
     leave();
     if let Some(error) = failed.lock().unwrap_or_else(|e| e.into_inner()).take() {
         return Err(io::Error::other(format!(
-            "could not read the terminal: {error}. x8ai keeps running: run x8ai to come back to it."
+            "could not read the terminal: {error}. alike keeps running: run alike to come back to it."
         )));
     }
     result

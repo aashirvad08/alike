@@ -76,61 +76,61 @@ pub fn terminal_setup(
     });
     env.push(("ZDOTDIR".to_owned(), dir.display().to_string()));
     env.push((
-        "X8AI_USER_ZDOTDIR".to_owned(),
+        "ALIKE_USER_ZDOTDIR".to_owned(),
         user_zdotdir.display().to_string(),
     ));
     let header = format!(
-        "# Written by x8ai Workspace for {title}, and rewritten for every new terminal\n\
+        "# Written by alike for {title}, and rewritten for every new terminal\n\
          # there: change your own files instead. Your own file runs here, as it always does.\n"
     );
     // Unset, as zsh has it, when the user's files are in the home folder: theirs
     // may set it only if it is not set yet.
     let reads = |name: &str| {
         format!(
-            "if [[ $X8AI_USER_ZDOTDIR == \"$HOME\" ]]; then unset ZDOTDIR; else ZDOTDIR=$X8AI_USER_ZDOTDIR; fi\n\
+            "if [[ $ALIKE_USER_ZDOTDIR == \"$HOME\" ]]; then unset ZDOTDIR; else ZDOTDIR=$ALIKE_USER_ZDOTDIR; fi\n\
              [[ -r \"${{ZDOTDIR:-$HOME}}/{name}\" ]] && builtin source \"${{ZDOTDIR:-$HOME}}/{name}\"\n\
-             X8AI_USER_ZDOTDIR=${{ZDOTDIR:-$HOME}}\n"
+             ALIKE_USER_ZDOTDIR=${{ZDOTDIR:-$HOME}}\n"
         )
     };
     let zshenv = format!(
         "{header}\n\
-         _x8ai_zdotdir=$ZDOTDIR\n\
-         X8AI_USER_ZDOTDIR=${{X8AI_USER_ZDOTDIR:-$HOME}}\n\
+         _alike_zdotdir=$ZDOTDIR\n\
+         ALIKE_USER_ZDOTDIR=${{ALIKE_USER_ZDOTDIR:-$HOME}}\n\
          # Hands ZDOTDIR back to yours once the last startup file has run, so a zsh\n\
          # started inside reads only your own files.\n\
-         _x8ai_done() {{\n\
-         \x20 if [[ $X8AI_USER_ZDOTDIR == \"$HOME\" ]]; then unset ZDOTDIR; else export ZDOTDIR=$X8AI_USER_ZDOTDIR; fi\n\
-         \x20 unset X8AI_USER_ZDOTDIR _x8ai_zdotdir\n\
-         \x20 unfunction _x8ai_done\n\
+         _alike_done() {{\n\
+         \x20 if [[ $ALIKE_USER_ZDOTDIR == \"$HOME\" ]]; then unset ZDOTDIR; else export ZDOTDIR=$ALIKE_USER_ZDOTDIR; fi\n\
+         \x20 unset ALIKE_USER_ZDOTDIR _alike_zdotdir\n\
+         \x20 unfunction _alike_done\n\
          }}\n\
-         if [[ $X8AI_USER_ZDOTDIR != $_x8ai_zdotdir ]]; then\n\
+         if [[ $ALIKE_USER_ZDOTDIR != $_alike_zdotdir ]]; then\n\
          {reads}\
          fi\n\
-         ZDOTDIR=$_x8ai_zdotdir\n",
+         ZDOTDIR=$_alike_zdotdir\n",
         reads = reads(".zshenv")
     );
     let zprofile = format!(
-        "{header}\n{reads}ZDOTDIR=$_x8ai_zdotdir\n",
+        "{header}\n{reads}ZDOTDIR=$_alike_zdotdir\n",
         reads = reads(".zprofile")
     );
     let zshrc = format!(
         "{header}\n\
          # /etc/zshrc put the history in this folder; it belongs with yours.\n\
-         HISTFILE=$X8AI_USER_ZDOTDIR/.zsh_history\n\
+         HISTFILE=$ALIKE_USER_ZDOTDIR/.zsh_history\n\
          {reads}\
-         ZDOTDIR=$_x8ai_zdotdir\n\
+         ZDOTDIR=$_alike_zdotdir\n\
          \n\
          # The add-ons of {title}\n\
          {addons}\n\
          {first_on_path}\
          \n\
          # A login shell reads .zlogin next, which finishes; any other is done here.\n\
-         [[ -o login ]] || _x8ai_done\n",
+         [[ -o login ]] || _alike_done\n",
         reads = reads(".zshrc"),
         addons = lines.join("\n"),
     );
     let zlogin = format!(
-        "{header}\n{reads}{first_on_path}_x8ai_done\n",
+        "{header}\n{reads}{first_on_path}_alike_done\n",
         reads = reads(".zlogin")
     );
     TerminalSetup {
@@ -191,7 +191,7 @@ mod tests {
         assert!(setup.files.is_empty());
         assert_eq!(
             setup.env,
-            [("NVIM_APPNAME".to_owned(), "x8ai-lazyvim".to_owned())]
+            [("NVIM_APPNAME".to_owned(), "alike-lazyvim".to_owned())]
         );
     }
 

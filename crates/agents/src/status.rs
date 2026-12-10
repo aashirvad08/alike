@@ -3,10 +3,10 @@
 
 use std::path::Path;
 
-use x8ai_core::agent::{
+use alike_core::agent::{
     AgentAvailability, AgentDefinition, AgentStatus, FeatureSupport, ProviderSupport,
 };
-use x8ai_core::model::ModelProviderDefinition;
+use alike_core::model::ModelProviderDefinition;
 
 use crate::adapter;
 use crate::runtime::{Denied, LaunchPlan, plan};

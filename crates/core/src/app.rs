@@ -67,7 +67,7 @@ mod tests {
 
     #[test]
     fn reports_the_compile_time_platform() {
-        let info = AppInfo::for_current_platform("x8ai", "1.2.3");
+        let info = AppInfo::for_current_platform("alike", "1.2.3");
         assert_eq!(info.os, std::env::consts::OS);
         assert_eq!(info.arch, std::env::consts::ARCH);
         assert_eq!(info.version, "1.2.3");
@@ -76,7 +76,7 @@ mod tests {
 
     #[test]
     fn the_user_name_is_the_first_gecos_field() {
-        let named = |gecos| AppInfo::for_current_platform("x8ai", "1").with_user_name(gecos);
+        let named = |gecos| AppInfo::for_current_platform("alike", "1").with_user_name(gecos);
         assert_eq!(
             named(Some("Ada Lovelace")).user_name.as_deref(),
             Some("Ada Lovelace")

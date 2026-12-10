@@ -210,16 +210,16 @@ impl McpServerInput {
     }
 }
 
-/// The id under which a session records `x8ai`'s own MCP server, the one that
+/// The id under which a session records `alike`'s own MCP server, the one that
 /// lets its agent start agents in panes (ADR 0026). No registry server has it:
 /// ids made from names never hold two dashes in a row, and one that does is
 /// refused.
-pub const WORKERS_SERVER: &str = "x8ai--workers";
+pub const WORKERS_SERVER: &str = "alike--workers";
 
 impl McpServer {
     pub fn validate(&self) -> Result<(), DefinitionError> {
         if self.id.as_str() == WORKERS_SERVER {
-            return Err(DefinitionError::new("id", "is x8ai's own"));
+            return Err(DefinitionError::new("id", "is alike's own"));
         }
         check_name(&self.name)?;
         validate_transport(&self.transport)?;

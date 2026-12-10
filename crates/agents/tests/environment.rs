@@ -4,9 +4,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use alike_agents::environment::{Error, resolve, var};
 use nix::sys::signal::kill;
 use nix::unistd::Pid;
-use x8ai_agents::environment::{Error, resolve, var};
 
 fn home() -> (tempfile::TempDir, PathBuf) {
     let temp = tempfile::tempdir().unwrap();
@@ -50,7 +50,7 @@ fn reads_the_login_environment_of(shell: &Path) {
     );
     assert_eq!(var(&env, "HOME"), Some(home.to_str().unwrap()));
     // The resolving shell's own state is not part of the result.
-    for name in ["PWD", "OLDPWD", "SHLVL", "_", "X8AI_ENV_MARKER"] {
+    for name in ["PWD", "OLDPWD", "SHLVL", "_", "ALIKE_ENV_MARKER"] {
         assert!(var(&env, name).is_none(), "{shell}: {name} leaked");
     }
     // It ran in the home directory, never in a workspace.

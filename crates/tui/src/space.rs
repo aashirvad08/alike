@@ -1,15 +1,15 @@
-//! A space as `x8ai` shows it: its tabs, each a tree of panes (shells, or the
+//! A space as `alike` shows it: its tabs, each a tree of panes (shells, or the
 //! user's editor on a file), its file list, and which of them has the keys.
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 
+use alike_agents::AgentSession;
+use alike_core::agent::AgentSessionId;
+use alike_core::terminal::TerminalSize;
+use alike_workspace::{Watcher, Workspace};
 use ratatui::layout::Rect;
 use unicode_width::UnicodeWidthStr;
-use x8ai_agents::AgentSession;
-use x8ai_core::agent::AgentSessionId;
-use x8ai_core::terminal::TerminalSize;
-use x8ai_workspace::{Watcher, Workspace};
 
 use crate::agents::{AgentRow, Isolated};
 use crate::app::Msg;
@@ -21,6 +21,9 @@ use crate::spaces::SpaceInfo;
 
 /// Longest tab label, in columns.
 const MAX_LABEL: usize = 24;
+
+/// What the tab bar starts with, before the space's name.
+pub const HEADER_NAME: &str = " alike ";
 
 /// The narrowest window that shows a sidebar beside the panes.
 pub const MIN_WIDTH_FOR_SIDEBAR: u16 = 60;
@@ -508,9 +511,10 @@ impl SpaceView {
             ..area
         };
 
-        // The header: " x8ai <name>  " then the tabs, then `+`.
+        // The header: " alike <name>  " then the tabs, then `+`.
         let mut labels = Vec::new();
-        let mut x = area.x + u16::try_from(6 + self.info.name.width() + 2).unwrap_or(u16::MAX);
+        let mut x = area.x
+            + u16::try_from(HEADER_NAME.width() + self.info.name.width() + 2).unwrap_or(u16::MAX);
         let right =
             u16::try_from(self.right_text(usize::from(area.width / 3)).width()).unwrap_or(u16::MAX);
         let end = area.right().saturating_sub(right + 1);

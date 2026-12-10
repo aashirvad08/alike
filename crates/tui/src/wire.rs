@@ -1,11 +1,11 @@
-//! What `x8ai` in a terminal and the background `x8ai` say to each other over
+//! What `alike` in a terminal and the background `alike` say to each other over
 //! their socket (ADR 0024): keys, the mouse, pastes and the terminal's size
 //! one way; what to draw, and when to stop, the other.
 //!
 //! A frame is a kind (1 byte), a length (4 bytes, big-endian) and that many
 //! bytes. What to draw goes as it is; everything else is JSON, so the first
 //! frame each way stays readable by any version, and a client and a background
-//! `x8ai` of different protocols can say so instead of misreading each other.
+//! `alike` of different protocols can say so instead of misreading each other.
 
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
@@ -28,9 +28,9 @@ const DRAW: u8 = 2;
 pub struct Hello {
     pub protocol: u32,
     pub version: String,
-    /// Where `x8ai` was started: relative folders are found from here.
+    /// Where `alike` was started: relative folders are found from here.
     pub cwd: PathBuf,
-    /// `x8ai <folder>`.
+    /// `alike <folder>`.
     pub folder: Option<String>,
     /// Columns and rows.
     pub size: (u16, u16),
