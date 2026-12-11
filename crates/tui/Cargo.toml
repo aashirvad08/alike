@@ -2,7 +2,7 @@
 name = "alike"
 description = "The `alike` command: the workspace in the terminal, a full-screen program that hosts the same spaces and shells as the desktop app. No Tauri."
 # Released on its own: a tag v<version> publishes it (.github/workflows/release.yml).
-version = "0.7.1"
+version = "0.8.0"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
