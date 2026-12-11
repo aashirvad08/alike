@@ -37,9 +37,14 @@ in your terminal."
 | Codex's provider id and the MCP server name `x8ai`, the workers' server `x8ai--workers` | `alike`, `alike--workers` |
 
 **What x8ai saved moves to the new names the first time alike starts:** the
-data folder, the Keychain items, LazyVim's folder and the worktrees, with
-Git's records of the worktrees repaired. Nothing is lost, and nothing named
-x8ai is left behind.
+data folder, the Keychain items, LazyVim's folders and the worktrees, with
+Git's records of the worktrees repaired. Nothing moves while x8ai runs in the
+background: alike says so and stops, and `alike --stop` stops x8ai too. Where
+alike has something of its own already, as when the new desktop app ran
+first, alike keeps its own, leaves x8ai's where it was, and says so once. The
+tools Mason installed for LazyVim are removed rather than moved, as they fail
+once moved; LazyVim installs them again. Otherwise nothing is lost, and none
+of it keeps x8ai's name.
 
 **Records 0001 to 0028 keep the name they were written with**, as a record is
 never rewritten. Read x8ai there as alike.
@@ -53,7 +58,9 @@ never rewritten. Read x8ai there as alike.
   the workers' server that `w` gives an agent.
 - The desktop app has a new bundle identifier, so macOS sees a new app: its
   window and the webview's storage (the Welcome's name, the layout) start
-  afresh.
+  afresh, and macOS keeps x8ai's until they are deleted. The desktop app moves
+  nothing itself: run `alike` in a terminal before opening it, or it starts
+  without what x8ai saved.
 - Releases up to 0.7.1 keep their names (`x8ai-0.7.1-macos.tar.gz`). GitHub
   redirects the old repository's address, downloads included, so their
   formula still installs.
