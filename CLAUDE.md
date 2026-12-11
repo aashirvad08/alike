@@ -23,7 +23,12 @@ they don't say. The repo is public, so keep secrets and personal details out.
   and context between agents and settings between spaces (ADR 0027).
 - It was called x8ai up to 0.7.1, and is renamed alike from 0.8.0 (ADR 0029):
   the command, crates, data paths, formula and repository, now
-  `github.com/aashirvad08/alike`. Records up to 0028 still say x8ai.
+  `github.com/aashirvad08/alike`. Records up to 0028 still say x8ai. In the
+  code, x8ai's names are left only where alike's first start moves what x8ai
+  saved (`crates/tui/src/migrate.rs`, with its caller in `client.rs` and the
+  keys in `services.rs`) and where `alike --stop` stops x8ai (`server.rs`).
+- v0.8.0 also lists an agent's workers under it in the Agents panel, and `w`
+  can put them in a tab of their own (ADR 0028).
 - The Tauri desktop app still works and shares alike's data. It may be removed
   later; that is undecided. The README is written for the terminal version.
 
