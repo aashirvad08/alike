@@ -29,7 +29,18 @@ fn stores_finds_reads_and_removes_a_credential() {
     let again = Keychain::new(&service, "alike test credential");
     assert!(again.contains("anthropic").unwrap());
 
+    // Listed with its service's other accounts, and no other service's.
+    let other = Keychain::new(&format!("{service}.other"), "alike test credential");
+    other.set("openai", &value).unwrap();
+    keychain.set("google", &value).unwrap();
+    let mut accounts = keychain.accounts().unwrap();
+    accounts.sort();
+    assert_eq!(accounts, ["anthropic", "google"]);
+    other.remove("openai").unwrap();
+    keychain.remove("google").unwrap();
+
     keychain.remove("anthropic").unwrap();
     assert!(!keychain.contains("anthropic").unwrap());
     keychain.remove("anthropic").unwrap();
+    assert!(keychain.accounts().unwrap().is_empty());
 }

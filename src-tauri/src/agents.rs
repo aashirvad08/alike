@@ -1460,6 +1460,9 @@ mod tests {
         fn remove(&self, account: &str) -> Result<(), Error> {
             self.0.store.remove(account)
         }
+        fn accounts(&self) -> Result<Vec<String>, Error> {
+            self.0.store.accounts()
+        }
     }
 
     #[test]

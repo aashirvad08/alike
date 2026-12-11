@@ -116,6 +116,43 @@ fn a_worktree_leaves_the_users_working_tree_alone() {
 }
 
 #[test]
+fn a_worktree_moved_without_git_is_found_again_once_repaired() {
+    let (temp, root) = repo();
+    let git = git();
+    let repo = git.repository(&root).unwrap().unwrap();
+    let head = repo.head.clone().unwrap();
+    let path = worktree_path(&temp, "claude-code-1");
+    git.add_worktree(&repo, &path, "agent/claude-code/1", &head)
+        .unwrap();
+    fs::write(path.join("notes.md"), "uncommitted\n").unwrap();
+
+    let moved = fs::canonicalize(temp.path()).unwrap().join("moved");
+    fs::create_dir_all(&moved).unwrap();
+    let moved = moved.join("claude-code-1");
+    fs::rename(&path, &moved).unwrap();
+    assert!(
+        !git.worktrees(&repo)
+            .unwrap()
+            .iter()
+            .any(|w| w.path == moved)
+    );
+
+    git.repair_worktree(&moved).unwrap();
+    let listed = git.worktrees(&repo).unwrap();
+    assert!(
+        listed
+            .iter()
+            .any(|w| w.path == moved && w.branch.as_deref() == Some("agent/claude-code/1")),
+        "{listed:?}"
+    );
+    assert!(!listed.iter().any(|w| w.path == path));
+    // What was in it moved with it, and Git still sees it as uncommitted.
+    assert!(!git.is_clean(&moved).unwrap());
+    // Repairing again changes nothing.
+    git.repair_worktree(&moved).unwrap();
+}
+
+#[test]
 fn reports_what_changed_in_a_worktree_since_its_base() {
     let (temp, root) = repo();
     let git = git();

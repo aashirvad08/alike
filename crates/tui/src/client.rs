@@ -8,7 +8,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, BufReader, IsTerminal, Write, stdout};
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixStream;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -22,10 +22,14 @@ use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
 
+use alike_agents::discovery::find_executable;
+use alike_git::Git;
+
 use crate::server::{self, Paths};
 use crate::theme;
 use crate::welcome;
 use crate::wire::{self, Exit, Hello, PROTOCOL, ToClient, ToServer};
+use crate::{migrate, services};
 
 /// Set in the background `alike`'s environment, so every program it starts
 /// has it: `alike` in one of its panes would attach to itself.
@@ -54,6 +58,9 @@ pub fn run(folder: Option<String>) -> ExitCode {
     }
     let home = std::env::home_dir().unwrap_or_else(|| "/".into());
     let paths = Paths::new(&home);
+    if let Err(code) = move_from_x8ai(&home, &paths) {
+        return code;
+    }
     let stream = match connect(&paths, &home) {
         Ok(stream) => stream,
         Err(error) => {
@@ -84,6 +91,67 @@ pub fn run(folder: Option<String>) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The first start after x8ai became alike: what x8ai left moves to alike's
+/// places before the background `alike` opens them (ADR 0029). Not while an
+/// `alike` runs, which has opened them already, nor while x8ai does.
+fn move_from_x8ai(home: &Path, paths: &Paths) -> Result<(), ExitCode> {
+    let Some(places) = migrate::Places::here(home) else {
+        return Ok(());
+    };
+    if !places.pending() || !matches!(paths.running(), Ok(None)) {
+        return Ok(());
+    }
+    if !matches!(migrate::x8ai_server(home).running(), Ok(None)) {
+        eprintln!(
+            "alike: x8ai, as alike was called before, is still running in the background. \
+             `alike --stop` stops it, with its shells and agents; then run alike again."
+        );
+        return Err(ExitCode::FAILURE);
+    }
+    println!("x8ai is now alike: moving what x8ai kept.");
+    let keys = services::x8ai_keys();
+    if keys.iter().any(|keys| {
+        keys.x8ai
+            .accounts()
+            .is_ok_and(|accounts| !accounts.is_empty())
+    }) {
+        println!(
+            "macOS may ask for your login password, to let alike use x8ai's keys in the Keychain."
+        );
+    }
+    let report = migrate::run(&places, &keys, git().as_ref());
+    if !report.moved.is_empty() {
+        println!("Moved:");
+        for line in &report.moved {
+            println!("  {line}");
+        }
+    }
+    if !report.left.is_empty() {
+        println!("Left where it was:");
+        for line in &report.left {
+            println!("  {line}");
+        }
+        print!("Press Enter to go on. ");
+        let _ = stdout().flush();
+        let _ = io::stdin().read_line(&mut String::new());
+    }
+    Ok(())
+}
+
+/// The user's `git`, with this terminal's environment.
+fn git() -> Option<Git> {
+    let env: Vec<(String, String)> = std::env::vars_os()
+        .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
+        .collect();
+    let path = env
+        .iter()
+        .find(|(name, _)| name == "PATH")
+        .map(|(_, v)| v.as_str());
+    let program = find_executable("git", path)
+        .or_else(|| Some(PathBuf::from("/usr/bin/git")).filter(|p| p.is_file()))?;
+    Some(Git::new(program, &env))
 }
 
 /// Connects to the background `alike`, starting one if none answers.

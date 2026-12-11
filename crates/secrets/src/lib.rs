@@ -76,6 +76,8 @@ pub trait SecretStore: Send + Sync {
     fn contains(&self, account: &str) -> Result<bool, Error>;
     /// Removes the credential; removing one that does not exist is not an error.
     fn remove(&self, account: &str) -> Result<(), Error>;
+    /// The accounts it has credentials for, without reading any.
+    fn accounts(&self) -> Result<Vec<String>, Error>;
     /// Which version of the credential the store has, without reading it, or
     /// `None` if it has none. Changes when the credential is replaced; a store
     /// that cannot tell (this default) gives the same answer for every version.
@@ -108,7 +110,7 @@ impl Keychain {
 
 #[cfg(target_os = "macos")]
 mod keychain {
-    use security_framework::item::{ItemClass, ItemSearchOptions};
+    use security_framework::item::{ItemClass, ItemSearchOptions, Limit};
     use security_framework::passwords::{
         PasswordOptions, delete_generic_password, generic_password, set_generic_password_options,
     };
@@ -182,6 +184,25 @@ mod keychain {
                 Err(error) => Err(keychain_error(&error)),
             }
         }
+
+        /// Read from the items' attributes, as [`version`](Self::version) is:
+        /// the user is not asked for their password.
+        fn accounts(&self) -> Result<Vec<String>, Error> {
+            let found = ItemSearchOptions::new()
+                .class(ItemClass::generic_password())
+                .service(&self.service)
+                .load_attributes(true)
+                .limit(Limit::All)
+                .search();
+            match found {
+                Ok(items) => Ok(items
+                    .iter()
+                    .filter_map(|item| item.simplify_dict()?.get("acct").cloned())
+                    .collect()),
+                Err(error) if error.code() == NOT_FOUND => Ok(Vec::new()),
+                Err(error) => Err(keychain_error(&error)),
+            }
+        }
     }
 }
 
@@ -198,6 +219,9 @@ impl SecretStore for Keychain {
     }
     fn remove(&self, _: &str) -> Result<(), Error> {
         Ok(())
+    }
+    fn accounts(&self) -> Result<Vec<String>, Error> {
+        Ok(Vec::new())
     }
 }
 
@@ -307,6 +331,9 @@ impl SecretStore for Cached {
         self.kept().remove(account);
         self.store.remove(account)
     }
+    fn accounts(&self) -> Result<Vec<String>, Error> {
+        self.store.accounts()
+    }
 }
 
 /// Credentials in memory only, for tests and for a machine without a store.
@@ -336,6 +363,11 @@ impl SecretStore for MemoryStore {
     fn remove(&self, account: &str) -> Result<(), Error> {
         self.lock().0.remove(account);
         Ok(())
+    }
+    fn accounts(&self) -> Result<Vec<String>, Error> {
+        let mut accounts: Vec<String> = self.lock().0.keys().cloned().collect();
+        accounts.sort();
+        Ok(accounts)
     }
     fn version(&self, account: &str) -> Result<Option<String>, Error> {
         Ok(self.lock().0.get(account).map(|(_, save)| save.to_string()))
@@ -381,6 +413,9 @@ mod tests {
         }
         fn remove(&self, account: &str) -> Result<(), Error> {
             self.store.remove(account)
+        }
+        fn accounts(&self) -> Result<Vec<String>, Error> {
+            self.store.accounts()
         }
         fn version(&self, account: &str) -> Result<Option<String>, Error> {
             self.store.version(account)
@@ -478,6 +513,9 @@ mod tests {
             fn remove(&self, account: &str) -> Result<(), Error> {
                 self.0.store.remove(account)
             }
+            fn accounts(&self) -> Result<Vec<String>, Error> {
+                self.0.store.accounts()
+            }
         }
         let inner = std::sync::Arc::new(Counting::default());
         inner
@@ -518,10 +556,13 @@ mod tests {
         let key = SecretValue::new("sk-test-1").unwrap();
         assert!(!store.contains("anthropic").unwrap());
         store.set("anthropic", &key).unwrap();
+        store.set("openai", &key).unwrap();
         assert!(store.contains("anthropic").unwrap());
         assert_eq!(store.get("anthropic").unwrap(), Some(key));
+        assert_eq!(store.accounts().unwrap(), ["anthropic", "openai"]);
         store.remove("anthropic").unwrap();
         store.remove("anthropic").unwrap();
         assert_eq!(store.get("anthropic").unwrap(), None);
+        assert_eq!(store.accounts().unwrap(), ["openai"]);
     }
 }
