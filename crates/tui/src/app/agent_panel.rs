@@ -32,6 +32,7 @@ use crate::dialog::{PickFor, PickOption, Picker};
 use crate::pane::{Pane, PaneId};
 use crate::space::{Focus, Kind, PanelRow, Sidebar, Slot};
 use crate::welcome::tilde;
+use crate::workers::Place;
 
 /// What a run of an agent gets besides its session's own choices.
 pub(super) struct Run<'a> {
@@ -277,7 +278,7 @@ impl App {
                 }
             };
         let names: Vec<String> = skills.iter().map(|s| s.name.clone()).collect();
-        if !self.approved_or_ask(&plan, &selection, &names, draft.workers, then) {
+        if !self.approved_or_ask(&plan, &selection, &names, draft.workers.is_some(), then) {
             return;
         }
         let trust = self.spaces.trust_store();
@@ -292,7 +293,7 @@ impl App {
         }
         let mut plan = plan;
         plan.mcp = selection.attached.clone();
-        if draft.workers {
+        if draft.workers.is_some() {
             plan.mcp.push(crate::workers::server_id());
         }
         plan.skills = skills
@@ -301,6 +302,10 @@ impl App {
             .collect();
         match self.agents.create(&plan) {
             Ok(session) => {
+                // Where its workers open, for as long as x8ai runs.
+                if let Some(place) = draft.workers {
+                    self.crews.entry(session).or_default().place = place;
+                }
                 self.refresh_panel();
                 self.run_session(session, None);
             }
@@ -685,14 +690,17 @@ impl App {
             1 => parts.push("1 skill".to_owned()),
             n => parts.push(format!("{n} skills")),
         }
-        if draft.workers {
-            parts.push("workers".to_owned());
+        match draft.workers {
+            Some(Place::Beside) => parts.push("workers".to_owned()),
+            Some(Place::Tab) => parts.push("workers in a tab".to_owned()),
+            None => {}
         }
         (!parts.is_empty()).then(|| parts.join(" · "))
     }
 
-    /// `w` on an agent: whether its next session can start agents in panes
-    /// beside it, with `x8ai`'s own MCP server (ADR 0026).
+    /// `w` on an agent: whether its next session can start agents, with
+    /// `x8ai`'s own MCP server (ADR 0026), and where they open: beside it, then
+    /// in a tab of their own (ADR 0028), then none again.
     fn toggle_workers(&mut self, agent: &str) {
         let Some(definition) = self.agents.definition(agent).cloned() else {
             return;
@@ -715,16 +723,22 @@ impl App {
         let Some(draft) = self.draft_mut(agent) else {
             return;
         };
-        draft.workers = !draft.workers;
-        let on = draft.workers;
+        draft.workers = match draft.workers {
+            None => Some(Place::Beside),
+            Some(Place::Beside) => Some(Place::Tab),
+            Some(Place::Tab) => None,
+        };
+        let now = draft.workers;
         self.refresh_panel();
-        self.say(if on {
-            format!(
-                "{}'s next session can start agents allowed here, each in a pane beside it.",
-                definition.name
-            )
-        } else {
-            format!("{}'s next session starts no agents.", definition.name)
+        let name = &definition.name;
+        self.say(match now {
+            Some(Place::Beside) => format!(
+                "{name}'s next session can start agents allowed here, each in a pane beside it."
+            ),
+            Some(Place::Tab) => format!(
+                "{name}'s next session can start agents allowed here, in a tab of their own."
+            ),
+            None => format!("{name}'s next session starts no agents."),
         });
     }
 

@@ -277,18 +277,20 @@ ends by itself when nothing is open, and when you log out.
 ### 10. Let an agent start agents (optional)
 
 In the Agents panel, press **w** on Claude Code or OpenCode, then **Enter**. Its
-session can start other agents, its workers, each in a pane beside it. The
-approval says so, once per folder. Then ask it, for example, "split this into
-three parts and give each to an agent".
+session can start other agents, its workers, each in a pane beside it. Press
+**w** twice instead to keep them out of the way, in a tab of their own (a third
+**w** turns workers off). The approval says so, once per folder. Then ask it,
+for example, "split this into three parts and give each to an agent".
 
 - Each worker is an ordinary session, in a worktree of its own on its own
   branch, started exactly as **Enter** on its row would start it. It has to be
   allowed in the folder already (launch it once yourself); x8ai asks nothing
   while the agent works, and refuses what isn't allowed.
 - Workers open to the right of the agent, one below the other, and your keys
-  stay where they are. Once no room is left there, the next opens in a tab of
-  its own and the rest go below it in that tab. Click a worker to type in it;
-  review its branch with **c**, as for any session.
+  stay where they are. Once no room is left there, or from the first with
+  **w** twice, the next opens in a tab of its own and the rest go below it in
+  that tab. Click a worker to type in it; review its branch with **c**, as for
+  any session.
 - In the Agents panel the workers are listed under the agent, by number as
   their panes are titled (`1 · Claude Code · parser  running`). **Enter** on
   one shows its pane.
@@ -349,7 +351,7 @@ the panes)
 
 | Panel | Keys |
 | --- | --- |
-| Agents | On an agent: Enter launch, `m` model, `u` MCP servers, `l` skills for its next launch, `w` let it start agents in panes beside it (ADR 0026), `r` take its approval back. On a session: Enter show or run again, `c` changes, `x` give it context from other sessions, `X` give its context to another, `o` shell in its worktree, `s` stop, `d` remove. Anywhere: `t` trust or stop trusting the folder. |
+| Agents | On an agent: Enter launch, `m` model, `u` MCP servers, `l` skills for its next launch, `w` let it start agents beside it, again for a tab of their own, again for none (ADR 0026, 0028), `r` take its approval back. On a session: Enter show or run again, `c` changes, `x` give it context from other sessions, `X` give its context to another, `o` shell in its worktree, `s` stop, `d` remove. Anywhere: `t` trust or stop trusting the folder. |
 | Models | `s` save a key, `a` add a model id, `d` delete, `r` look for local models, Enter use a model. |
 | MCP | `n` new, Enter change, space on or off, `s` save a secret, `l` for the next launch, `d` remove. |
 | Catalog | `/` filter, Enter use or open, `n` new skill, `e` change, `d` remove. |

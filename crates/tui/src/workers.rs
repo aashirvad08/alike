@@ -76,10 +76,22 @@ pub struct Worker {
     pub label: String,
 }
 
-/// The workers one orchestrator started, in order.
+/// Where an orchestrator's workers open, as chosen with `w` (ADR 0028).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Place {
+    /// Beside the orchestrator's pane, one below the other.
+    #[default]
+    Beside,
+    /// In a tab of their own behind it, one below the other: the orchestrator
+    /// keeps its width, and the Agents panel lists them by name.
+    Tab,
+}
+
+/// The workers one orchestrator started, in order, and where they open.
 #[derive(Default)]
 pub struct Crew {
     pub workers: Vec<Worker>,
+    pub place: Place,
 }
 
 /// What the Agents panel says of a session among an orchestrator's workers.
@@ -390,6 +402,7 @@ mod tests {
             AgentSessionId(2),
             Crew {
                 workers: vec![worker(1, 4, "parser"), worker(2, 3, "")],
+                ..Crew::default()
             },
         );
         let (order, marks) = by_crew(&ids(&[1, 2, 3, 5, 4]), &crews);
@@ -423,6 +436,7 @@ mod tests {
             AgentSessionId(2),
             Crew {
                 workers: vec![worker(1, 3, ""), worker(2, 4, "")],
+                ..Crew::default()
             },
         );
         // Worker 1 removed: the orchestrator counts the one still listed.

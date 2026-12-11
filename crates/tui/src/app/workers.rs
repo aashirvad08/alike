@@ -16,7 +16,7 @@ use crate::agents::{Isolated, Key};
 use crate::layout::Axis;
 use crate::pane::PaneId;
 use crate::workers::{
-    Call, MAX_DIFF, MAX_LABEL, MAX_LINES, MAX_RUNNING, MAX_STARTED, Worker, quiet,
+    Call, MAX_DIFF, MAX_LABEL, MAX_LINES, MAX_RUNNING, MAX_STARTED, Place, Worker, quiet,
 };
 
 impl App {
@@ -329,7 +329,8 @@ impl App {
             .get(session)
             .ok_or("its session is gone")?;
 
-        // Below the last of its workers whose pane is there, else beside it.
+        // Below the last of its workers whose pane is there, else beside it
+        // or in a tab of their own, as chosen with w.
         let number = started + 1;
         let title = if label.is_empty() {
             format!("{number} · {agent}")
@@ -342,7 +343,11 @@ impl App {
                 .rev()
                 .find_map(|w| self.views[at].agent_pane(w.session))
         });
-        let (spot, size) = self.worker_spot(at, beside, last);
+        let place = self
+            .crews
+            .get(&orchestrator)
+            .map_or(Place::Beside, |crew| crew.place);
+        let (spot, size) = self.worker_spot(at, beside, last, place);
         let run = Run {
             workers: false,
             task: Some(task),
@@ -389,18 +394,20 @@ impl App {
     /// Where a worker's pane goes in view `at`, and its size: below `last`,
     /// the orchestrator's last worker still there, or else beside the
     /// orchestrator's pane `beside`; in a tab of its own (`None`) when neither
-    /// leaves it big enough.
+    /// leaves it big enough, or when its workers go in a tab (`place`).
     fn worker_spot(
         &self,
         at: usize,
         beside: PaneId,
         last: Option<PaneId>,
+        place: Place,
     ) -> (Option<(PaneId, Axis)>, TerminalSize) {
         let area = self.area();
         let view = &self.views[at];
-        let (target, axis) = match last {
-            Some(last) => (last, Axis::Down),
-            None => (beside, Axis::Right),
+        let (target, axis) = match (last, place) {
+            (Some(last), _) => (last, Axis::Down),
+            (None, Place::Beside) => (beside, Axis::Right),
+            (None, Place::Tab) => return (None, view.new_pane_size(area)),
         };
         match view.split_size_of(area, target, axis) {
             Some(size) => (Some((target, axis)), size),
