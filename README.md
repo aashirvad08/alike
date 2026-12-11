@@ -286,8 +286,11 @@ three parts and give each to an agent".
   allowed in the folder already (launch it once yourself); x8ai asks nothing
   while the agent works, and refuses what isn't allowed.
 - Workers open to the right of the agent, one below the other, and your keys
-  stay where they are. Click a worker to type in it; review its branch with
-  **c**, as for any session.
+  stay where they are. Once no room is left there, the next opens in a tab of
+  its own and the rest go below it in that tab. Click a worker to type in it;
+  review its branch with **c**, as for any session.
+- Six workers run at a time at most, and an agent starts twenty while x8ai
+  runs. Past that the agent is told no, and why.
 - The agent can wait for its workers, read their screens, see what they
   changed and stop them. It can't type into them or remove them.
 - It works in a Git repository. Claude Code and Codex can be workers; OpenCode
