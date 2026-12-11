@@ -250,6 +250,13 @@ impl Git {
         }
     }
 
+    /// Tells the repository where the worktree at `path` is, after it was moved
+    /// without Git: `git worktree repair`, run in the worktree, which finds the
+    /// repository from it and corrects the repository's record of it.
+    pub fn repair_worktree(&self, path: &Path) -> Result<(), Error> {
+        self.output(path, &["worktree", "repair"]).map(drop)
+    }
+
     /// Removes a worktree that was not made whole, whatever state it is in: one
     /// whose making was cut short is still locked ("initializing").
     pub fn discard_worktree(&self, repo: &Repository, path: &Path) -> Result<(), Error> {

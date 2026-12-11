@@ -22,6 +22,7 @@ mod files;
 mod keys;
 mod layout;
 mod listing;
+mod migrate;
 mod mouse;
 mod pane;
 mod server;

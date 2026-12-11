@@ -472,6 +472,19 @@ fn mcp_sockets(home: &Path) -> PathBuf {
     parent.join(format!("mcp-{}", std::process::id()))
 }
 
+/// x8ai's keys, each of its Keychain services with alike's in its place
+/// (ADR 0029), in the stores [`secret_store`] gives.
+pub fn x8ai_keys() -> Vec<crate::migrate::Keys> {
+    crate::migrate::KEYCHAIN
+        .iter()
+        .map(|&(x8ai, alike, label, saved_in)| crate::migrate::Keys {
+            x8ai: secret_store(x8ai, label),
+            alike: secret_store(alike, label),
+            saved_in,
+        })
+        .collect()
+}
+
 /// The Keychain under `service`, asked at most once per run for each item.
 /// A debug build can be pointed at a file instead (`ALIKE_TEST_SECRETS`), for
 /// tests, which must never touch the user's Keychain; a release build cannot.
@@ -545,6 +558,15 @@ mod test_store {
             let mut all = self.read();
             all.remove(&self.key(account));
             self.write(&all)
+        }
+
+        fn accounts(&self) -> Result<Vec<String>, Error> {
+            let prefix = self.key("");
+            Ok(self
+                .read()
+                .keys()
+                .filter_map(|key| key.strip_prefix(&prefix).map(str::to_owned))
+                .collect())
         }
     }
 }

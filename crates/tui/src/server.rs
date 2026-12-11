@@ -64,9 +64,13 @@ pub struct Paths {
 
 impl Paths {
     pub fn new(home: &Path) -> Self {
-        let dir = home.join(".alike").join("server");
+        Self::in_folder(home.join(".alike").join("server"), "alike.sock")
+    }
+
+    /// In `dir`, with the socket called `socket`.
+    pub fn in_folder(dir: PathBuf, socket: &str) -> Self {
         Self {
-            socket: dir.join("alike.sock"),
+            socket: dir.join(socket),
             lock: dir.join("lock"),
             pid: dir.join("pid"),
             log: dir.join("log"),
@@ -224,35 +228,51 @@ pub fn serve() -> ExitCode {
     }
 }
 
-/// `alike --stop`: ends the background `alike`, with its shells and agents.
+/// `alike --stop`: ends the background `alike`, with its shells and agents,
+/// and x8ai's, if one from before the rename still runs (ADR 0029): its
+/// `x8ai` command is gone once Homebrew has replaced it.
 pub fn stop() -> ExitCode {
     let home = std::env::home_dir().unwrap_or_else(|| "/".into());
-    let paths = Paths::new(&home);
-    let pid = match paths.running() {
-        Ok(Some(pid)) => pid,
-        Ok(None) => {
-            println!("alike is not running in the background.");
-            return ExitCode::SUCCESS;
-        }
-        Err(error) => {
-            eprintln!("alike: {error}");
+    let old = match stop_at(&crate::migrate::x8ai_server(&home), "x8ai") {
+        Ok(stopped) => stopped,
+        Err(message) => {
+            eprintln!("alike: {message}");
             return ExitCode::FAILURE;
         }
     };
-    if let Err(error) = kill(pid, Signal::SIGTERM) {
-        eprintln!("alike: could not stop it (process {pid}): {error}");
-        return ExitCode::FAILURE;
+    if old {
+        println!("x8ai, as alike was called before, is stopped: its shells and agents have ended.");
     }
+    match stop_at(&Paths::new(&home), "it") {
+        Ok(true) => println!("alike is stopped: its shells and agents have ended."),
+        Ok(false) if !old => println!("alike is not running in the background."),
+        Ok(false) => {}
+        Err(message) => {
+            eprintln!("alike: {message}");
+            return ExitCode::FAILURE;
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+/// Ends the background process of `paths`, called `name` in messages, if one
+/// runs: whether it did, or why it could not.
+fn stop_at(paths: &Paths, name: &str) -> Result<bool, String> {
+    let pid = match paths.running() {
+        Ok(Some(pid)) => pid,
+        Ok(None) => return Ok(false),
+        Err(error) => return Err(format!("could not tell whether {name} runs: {error}")),
+    };
+    kill(pid, Signal::SIGTERM)
+        .map_err(|error| format!("could not stop {name} (process {pid}): {error}"))?;
     let deadline = Instant::now() + Duration::from_secs(10);
     while Instant::now() < deadline {
         if matches!(paths.running(), Ok(None)) {
-            println!("alike is stopped: its shells and agents have ended.");
-            return ExitCode::SUCCESS;
+            return Ok(true);
         }
         thread::sleep(Duration::from_millis(50));
     }
-    eprintln!("alike: it is still ending (process {pid}).");
-    ExitCode::FAILURE
+    Err(format!("{name} is still ending (process {pid})."))
 }
 
 /// SIGTERM and SIGINT end it as quitting does; SIGHUP is ignored, as it has no
