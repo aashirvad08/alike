@@ -15,7 +15,7 @@ pub struct SessionId(pub u32);
 
 /// Name of the request header that carries the [`SessionId`] on `terminal_write`,
 /// whose body is the raw input bytes.
-pub const SESSION_ID_HEADER: &str = "x8ai-session-id";
+pub const SESSION_ID_HEADER: &str = "alike-session-id";
 
 /// Terminal dimensions in character cells.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

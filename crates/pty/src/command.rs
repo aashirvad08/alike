@@ -16,7 +16,7 @@ use crate::locale;
 pub const CLAUDE_CODE_CHILD_SESSION: &str = "CLAUDE_CODE_CHILD_SESSION";
 
 /// Variables that point at the terminal the app itself runs in, when it was
-/// started from one (`x8ai` always is; the desktop app under `pnpm tauri dev`).
+/// started from one (`alike` always is; the desktop app under `pnpm tauri dev`).
 /// A session is a terminal of the app's own, so no program in it is told it is
 /// inside that one: with `TMUX` set, `tmux` refuses to start ("sessions should
 /// be nested with care"), and kitty's tools would draw images this terminal
@@ -143,7 +143,7 @@ impl Program {
         // terminal emulator sets so programs know what they are talking to.
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
-        cmd.env("TERM_PROGRAM", "x8ai-workspace");
+        cmd.env("TERM_PROGRAM", "alike");
         cmd.env("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION"));
         let names_a_locale = ["LANG", "LC_ALL", "LC_CTYPE"]
             .iter()

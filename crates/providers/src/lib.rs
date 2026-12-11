@@ -6,7 +6,7 @@
 //! definition (only ids known to be real), models found on this machine (Ollama),
 //! and ids the user added. Nothing here knows about any agent; turning a provider
 //! and a model into an agent's configuration is the agent adapter's job
-//! (`x8ai-agents`).
+//! (`alike-agents`).
 //!
 //! No network access beyond localhost: the app makes no request to a hosted
 //! provider on its own. No Tauri dependency.
@@ -21,25 +21,25 @@ pub use builtin::builtin;
 pub use settings::{ProviderSettings, Settings};
 
 /// The Keychain service that holds provider API keys, one generic password per
-/// provider. The app and `x8ai` read and write the same items.
-pub const KEYCHAIN_SERVICE: &str = "com.x8ai.workspace.providers";
+/// provider. The app and `alike` read and write the same items.
+pub const KEYCHAIN_SERVICE: &str = "com.alike.workspace.providers";
 /// The label those items show in Keychain Access.
-pub const KEYCHAIN_LABEL: &str = "x8ai Workspace provider key";
+pub const KEYCHAIN_LABEL: &str = "alike provider key";
 
-use x8ai_core::model::{ModelDefinition, ModelProviderDefinition, ModelSource};
+use alike_core::model::{ModelDefinition, ModelProviderDefinition, ModelSource};
 
 /// A provider as the webview and the catalog see it: whether it has what it
 /// needs to authenticate (never the key), what `local` detection found last
 /// (`None`: not checked, and not checked here), and its models.
 pub fn status(
     provider: &ModelProviderDefinition,
-    credential: x8ai_core::model::CredentialState,
+    credential: alike_core::model::CredentialState,
     local: Option<&ollama::Detection>,
     custom: &[String],
-) -> x8ai_core::model::ProviderStatus {
-    let detection = local.filter(|_| provider.hosting == x8ai_core::model::ProviderKind::Local);
+) -> alike_core::model::ProviderStatus {
+    let detection = local.filter(|_| provider.hosting == alike_core::model::ProviderKind::Local);
     let found = detection.map(|d| d.models.as_slice()).unwrap_or_default();
-    x8ai_core::model::ProviderStatus {
+    alike_core::model::ProviderStatus {
         id: provider.id.clone(),
         name: provider.name.clone(),
         description: provider.description.clone(),

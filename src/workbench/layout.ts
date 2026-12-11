@@ -18,7 +18,7 @@ const DEFAULTS: LayoutState = {
   terminalVisible: true,
   sidebar: "files",
 };
-const STORAGE_KEY = "x8ai.layout";
+const STORAGE_KEY = "alike.layout";
 
 /** A drag resizes on every pointer move; the layout is written once it settles. */
 export const SAVE_DELAY_MS = 250;

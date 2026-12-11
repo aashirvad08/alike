@@ -5,8 +5,8 @@
 //! project and never inside `.git`:
 //!
 //! ```text
-//! ~/.x8ai/worktrees/<repository>-<hash>/<agent>-<token>/        the worktree
-//! ~/.x8ai/worktrees/<repository>-<hash>/<agent>-<token>.json    what it is
+//! ~/.alike/worktrees/<repository>-<hash>/<agent>-<token>/        the worktree
+//! ~/.alike/worktrees/<repository>-<hash>/<agent>-<token>.json    what it is
 //! ```
 //!
 //! Git's own bookkeeping for each stays in the repository (`.git/worktrees/…`), as
@@ -22,18 +22,18 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use alike_core::id::IntegrationId;
+use alike_core::model::{ModelSelection, is_model_id};
+use alike_core::skill::SkillRef;
+use alike_git::{Git, Repository, check_branch, check_commit};
 use nix::errno::Errno;
 use nix::fcntl::{Flock, FlockArg};
 use serde::{Deserialize, Serialize};
-use x8ai_core::id::IntegrationId;
-use x8ai_core::model::{ModelSelection, is_model_id};
-use x8ai_core::skill::SkillRef;
-use x8ai_git::{Git, Repository, check_branch, check_commit};
 
 /// Where every agent worktree lives. Deliberately free of spaces: tools break on
 /// them (a Python virtualenv's scripts cannot start from a path with a space).
 pub fn default_root(home: &Path) -> PathBuf {
-    home.join(".x8ai").join("worktrees")
+    home.join(".alike").join("worktrees")
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -46,10 +46,10 @@ pub enum Error {
     HasChanges,
     #[error("the agent's workspace has Git submodules, and commits made in them go with it")]
     HasSubmodules,
-    #[error("its agent is running, here or in another x8ai; stop it first")]
+    #[error("its agent is running, here or in another instance of alike; stop it first")]
     InUse,
     #[error("{0}")]
-    Git(#[from] x8ai_git::Error),
+    Git(#[from] alike_git::Error),
     #[error("{path}: {detail}")]
     Io { path: String, detail: String },
     #[error("{0}")]
@@ -393,7 +393,7 @@ fn lock_file(worktree: &Path) -> PathBuf {
 }
 
 /// Holds the worktree for an agent that runs in it, or its removal, until
-/// dropped. `None` while another holds it: the app and `x8ai` find each other's
+/// dropped. `None` while another holds it: the app and `alike` find each other's
 /// worktrees, and neither knows which of them the other's agents run in.
 pub(crate) fn hold(worktree: &Path) -> Result<Option<Flock<fs::File>>, Error> {
     let path = lock_file(worktree);

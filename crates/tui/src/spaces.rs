@@ -1,4 +1,4 @@
-//! Spaces as `x8ai` opens them: through the desktop app's own stores, in its
+//! Spaces as `alike` opens them: through the desktop app's own stores, in its
 //! data folder, so both share the recent spaces, their ids and trust.
 //!
 //! Each change reads the store from disk first and writes it straight back, so
@@ -10,20 +10,20 @@ use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
-use x8ai_agents::{Authorized, Denied, LaunchPlan};
-use x8ai_core::workspace::RecentWorkspace;
-use x8ai_workspace::{
+use alike_agents::{Authorized, Denied, LaunchPlan};
+use alike_core::workspace::RecentWorkspace;
+use alike_workspace::{
     ApprovalStore, Error, NEW_SPACE_NAME_RULE, NEW_SPACES_FOLDER, RecentWorkspaces, Space,
     SpaceStore, TrustStore, Workspace, new_space_name,
 };
+use serde::{Deserialize, Serialize};
 
 use crate::welcome::{MAX_NAME_LENGTH, tilde};
 
 /// The desktop app's bundle identifier, which names its data folder.
-const APP_IDENTIFIER: &str = "com.x8ai.workspace";
+const APP_IDENTIFIER: &str = "com.alike.workspace";
 
-/// What `x8ai` keeps of its own, beside the app's stores.
+/// What `alike` keeps of its own, beside the app's stores.
 const SETTINGS_FILE: &str = "terminal.json";
 
 /// The app's stores of trusted folders and agent approvals.
@@ -86,7 +86,7 @@ impl Spaces {
             .collect()
     }
 
-    /// A folder the user typed, or gave to `x8ai`, opened as it is now.
+    /// A folder the user typed, or gave to `alike`, opened as it is now.
     pub fn open(&mut self, path: &Path) -> Result<SpaceInfo, String> {
         let workspace = Workspace::open(path).map_err(|e| e.to_string())?;
         Ok(self.opened(Some(workspace.root())))
@@ -230,7 +230,7 @@ impl Spaces {
             let mut approvals = self.load(ApprovalStore::load, APPROVALS_FILE);
             approvals.revoke_all(root).map_err(|e| e.to_string())?;
             let (mut mcp, warning) =
-                x8ai_mcp::Approvals::load(self.data_dir.join("mcp-approvals.json"));
+                alike_mcp::Approvals::load(self.data_dir.join("mcp-approvals.json"));
             self.warnings.extend(warning);
             mcp.revoke_all(root).map_err(|e| e.to_string())?;
         }
@@ -266,11 +266,11 @@ impl Spaces {
     }
 
     /// Allows `plan` only if its folder is trusted and the user approved it
-    /// there (`x8ai_agents::authorize`), as the stores say now.
+    /// there (`alike_agents::authorize`), as the stores say now.
     pub fn authorize<'a>(&mut self, plan: &'a LaunchPlan) -> Result<Authorized<'a>, Denied> {
         let trust = self.load(TrustStore::load, TRUST_FILE);
         let approvals = self.load(ApprovalStore::load, APPROVALS_FILE);
-        x8ai_agents::authorize(plan, &trust, &approvals)
+        alike_agents::authorize(plan, &trust, &approvals)
     }
 
     fn load<T>(&mut self, load: fn(PathBuf) -> (T, Option<String>), file: &str) -> T {
@@ -340,9 +340,9 @@ fn write_private(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 /// The desktop app's data folder (Tauri's `app_data_dir`), or
-/// `X8AI_DATA_DIR` when set, which tests and trials use to stay apart.
+/// `ALIKE_DATA_DIR` when set, which tests and trials use to stay apart.
 pub fn data_dir(home: &Path) -> PathBuf {
-    if let Some(dir) = std::env::var_os("X8AI_DATA_DIR").filter(|d| !d.is_empty()) {
+    if let Some(dir) = std::env::var_os("ALIKE_DATA_DIR").filter(|d| !d.is_empty()) {
         return PathBuf::from(dir);
     }
     if cfg!(target_os = "macos") {
@@ -360,7 +360,7 @@ pub fn data_dir(home: &Path) -> PathBuf {
 /// The account's full name, for the greeting, from the user database.
 pub fn account_name() -> Option<String> {
     let account = nix::unistd::User::from_uid(nix::unistd::getuid()).ok()??;
-    x8ai_core::app::account_name(account.gecos.to_str().ok()?)
+    alike_core::app::account_name(account.gecos.to_str().ok()?)
 }
 
 #[cfg(test)]
@@ -384,7 +384,7 @@ mod tests {
         assert_eq!(info.name, "app");
         assert!(!info.trusted);
         let id = info.id.clone().unwrap();
-        assert!(x8ai_workspace::is_space_id(&id), "{id}");
+        assert!(alike_workspace::is_space_id(&id), "{id}");
         let recent = spaces.recent();
         assert_eq!(recent.len(), 1);
         assert_eq!(Path::new(&recent[0].root), info.root.as_deref().unwrap());

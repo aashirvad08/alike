@@ -1,8 +1,8 @@
 name: Release
 
-# A tag `v<version>` (matching the x8ai crate's version) builds `x8ai` for
+# A tag `v<version>` (matching the alike crate's version) builds `alike` for
 # macOS, publishes it as a GitHub release, and points the Homebrew formula in
-# <owner>/homebrew-tap at it, so `brew install <owner>/tap/x8ai` gets it.
+# <owner>/homebrew-tap at it, so `brew install <owner>/tap/alike` gets it.
 #
 # Updating the tap needs a token that can push to that repository, saved as the
 # HOMEBREW_TAP_TOKEN secret (a fine-grained token with Contents: read and write
@@ -23,8 +23,8 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  x8ai:
-    name: x8ai for macOS
+  alike:
+    name: alike for macOS
     runs-on: macos-latest
     env:
       HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
@@ -36,9 +36,9 @@ jobs:
 
       - name: The tag names the version being built
         run: |
-          version="$(cargo pkgid -p x8ai | sed 's/.*[#@]//')"
+          version="$(cargo pkgid -p alike | sed 's/.*[#@]//')"
           if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::The tag $GITHUB_REF_NAME does not match x8ai $version in Cargo.toml."
+            echo "::error::The tag $GITHUB_REF_NAME does not match alike $version in Cargo.toml."
             exit 1
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
@@ -48,18 +48,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           assets="$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name' 2>/dev/null || true)"
-          if grep -qx "x8ai-$VERSION-macos.tar.gz" <<<"$assets" \
-            && grep -qx "x8ai-$VERSION-macos.tar.gz.sha256" <<<"$assets"; then
+          if grep -qx "alike-$VERSION-macos.tar.gz" <<<"$assets" \
+            && grep -qx "alike-$VERSION-macos.tar.gz.sha256" <<<"$assets"; then
             echo "Already published: it is kept as it is."
             echo "PUBLISHED=1" >> "$GITHUB_ENV"
           fi
 
       - if: env.PUBLISHED != '1'
-        run: cargo test -p x8ai --locked
+        run: cargo test -p alike --locked
 
       - name: Build the universal binary
         if: env.PUBLISHED != '1'
-        run: scripts/release/build-x8ai.sh
+        run: scripts/release/build-alike.sh
 
       - name: Publish the release
         if: env.PUBLISHED != '1'
@@ -67,16 +67,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           files=(
-            "target/x8ai-release/x8ai-$VERSION-macos.tar.gz"
-            "target/x8ai-release/x8ai-$VERSION-macos.tar.gz.sha256"
+            "target/alike-release/alike-$VERSION-macos.tar.gz"
+            "target/alike-release/alike-$VERSION-macos.tar.gz.sha256"
           )
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             # Made by a run that stopped before its files were up.
             gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
           else
             gh release create "$GITHUB_REF_NAME" "${files[@]}" \
-              --title "x8ai $VERSION" \
-              --notes "Install with Homebrew: \`brew install ${{ github.repository_owner }}/tap/x8ai\`, then run \`x8ai\`."
+              --title "alike $VERSION" \
+              --notes "Install with Homebrew: \`brew install ${{ github.repository_owner }}/tap/alike\`, then run \`alike\`."
           fi
 
       - name: The published checksum
@@ -84,29 +84,29 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p target/x8ai-release
-          gh release download "$GITHUB_REF_NAME" --pattern "x8ai-$VERSION-macos.tar.gz.sha256" \
-            --dir target/x8ai-release --clobber
+          mkdir -p target/alike-release
+          gh release download "$GITHUB_REF_NAME" --pattern "alike-$VERSION-macos.tar.gz.sha256" \
+            --dir target/alike-release --clobber
 
       - name: The Homebrew formula
         run: |
-          sha256="$(cut -d ' ' -f 1 "target/x8ai-release/x8ai-$VERSION-macos.tar.gz.sha256")"
-          scripts/release/homebrew-formula.sh "$VERSION" "$sha256" "${{ github.repository_owner }}" > x8ai.rb
-          cat x8ai.rb
+          sha256="$(cut -d ' ' -f 1 "target/alike-release/alike-$VERSION-macos.tar.gz.sha256")"
+          scripts/release/homebrew-formula.sh "$VERSION" "$sha256" "${{ github.repository_owner }}" > alike.rb
+          cat alike.rb
 
       - name: Update the tap
         if: env.HOMEBREW_TAP_TOKEN != ''
         run: |
           git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/${{ github.repository_owner }}/homebrew-tap.git" tap
           mkdir -p tap/Formula
-          cp x8ai.rb tap/Formula/x8ai.rb
+          cp alike.rb tap/Formula/alike.rb
           cd tap
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Formula/x8ai.rb
+          git add Formula/alike.rb
           if git diff --cached --quiet; then
             echo "The tap already has this formula."
           else
-            git commit -m "x8ai $VERSION"
+            git commit -m "alike $VERSION"
             git push
           fi

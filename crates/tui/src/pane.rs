@@ -1,4 +1,4 @@
-//! A terminal pane: a program on a PTY (`x8ai-pty`) and the emulator that keeps
+//! A terminal pane: a program on a PTY (`alike-pty`) and the emulator that keeps
 //! its screen (`alacritty_terminal`), drawn into the TUI's own screen.
 //!
 //! What the program prints never reaches the user's terminal as it is: it is
@@ -21,12 +21,12 @@ use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::term::{Config, Osc52, Term, TermMode};
 use alacritty_terminal::vte::ansi::{Color as TermColor, CursorShape, NamedColor, Processor};
+use alike_core::terminal::{SessionId, TerminalExit, TerminalSize};
+use alike_pty::{Program, Session, SessionEvents, Sessions};
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::KeyModifiers;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color, Modifier};
-use x8ai_core::terminal::{SessionId, TerminalExit, TerminalSize};
-use x8ai_pty::{Program, Session, SessionEvents, Sessions};
 
 use crate::app::Msg;
 use crate::mouse::{self, Action, Button};
@@ -586,7 +586,7 @@ mod tests {
             program: "/bin/sh".into(),
             args: vec!["-c".into(), script.into()],
             cwd: None,
-            env: x8ai_pty::Environment::Inherit,
+            env: alike_pty::Environment::Inherit,
         };
         let mut pane = Pane::start(PaneId(1), &sessions, &program, size, tx).unwrap();
         let area = Rect::new(0, 0, size.cols, size.rows);

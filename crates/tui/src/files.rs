@@ -1,12 +1,12 @@
 //! The file list: a space's folder as a tree, read one folder at a time
-//! through `x8ai-workspace` (so it never leaves the space), as the app's
+//! through `alike-workspace` (so it never leaves the space), as the app's
 //! explorer does. Only folders the user opens are read.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use x8ai_core::workspace::EntryKind;
-use x8ai_workspace::Workspace;
+use alike_core::workspace::EntryKind;
+use alike_workspace::Workspace;
 
 /// Most rows listed, however many folders are open.
 const MAX_ROWS: usize = 20_000;

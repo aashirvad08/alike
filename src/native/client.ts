@@ -34,7 +34,7 @@ import type { WorkspaceInfo } from "../contracts/generated/WorkspaceInfo";
 import { NativeError } from "./errors";
 
 /** Must match `SESSION_ID_HEADER` in crates/core/src/terminal.rs. */
-export const SESSION_ID_HEADER = "x8ai-session-id";
+export const SESSION_ID_HEADER = "alike-session-id";
 
 export type InvokeArgs = Record<string, unknown> | Uint8Array;
 export interface InvokeOptions {

@@ -1,7 +1,7 @@
 //! The agents the app knows about. Data, not code: adding an agent that needs no
 //! special configuration is adding an entry to `builtin.json`.
 
-use x8ai_core::agent::AgentDefinition;
+use alike_core::agent::AgentDefinition;
 
 /// Built-in agent definitions, in the order they are shown.
 pub fn builtin() -> Vec<AgentDefinition> {

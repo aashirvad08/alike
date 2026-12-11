@@ -4,8 +4,8 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use alike_core::workspace::WorkspaceEvent;
 use notify::{RecursiveMode, Watcher as _};
-use x8ai_core::workspace::WorkspaceEvent;
 
 use crate::files::relative;
 use crate::{Error, Workspace};

@@ -8,14 +8,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+use alike_agents::{AgentRuntime, Denied, LaunchPlan, RunError, SessionState, authorize, plan};
+use alike_core::agent::AgentDefinition;
+use alike_core::agent::AgentSessionId;
+use alike_core::terminal::{TerminalExit, TerminalSize};
+use alike_pty::{SessionEvents, Sessions};
+use alike_workspace::{ApprovalStore, TrustStore};
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
-use x8ai_agents::{AgentRuntime, Denied, LaunchPlan, RunError, SessionState, authorize, plan};
-use x8ai_core::agent::AgentDefinition;
-use x8ai_core::agent::AgentSessionId;
-use x8ai_core::terminal::{TerminalExit, TerminalSize};
-use x8ai_pty::{SessionEvents, Sessions};
-use x8ai_workspace::{ApprovalStore, TrustStore};
 
 const SIZE: TerminalSize = TerminalSize {
     cols: 100,
@@ -163,7 +163,7 @@ impl Fixture {
 
     /// A session directly in the plan's workspace (these are not Git
     /// repositories), and the agent running in it.
-    fn start(&self, plan: &LaunchPlan) -> (Arc<x8ai_pty::Session>, Arc<Recorder>) {
+    fn start(&self, plan: &LaunchPlan) -> (Arc<alike_pty::Session>, Arc<Recorder>) {
         let (session, recorder, _) = self.start_session(plan);
         (session, recorder)
     }
@@ -171,7 +171,7 @@ impl Fixture {
     fn start_session(
         &self,
         plan: &LaunchPlan,
-    ) -> (Arc<x8ai_pty::Session>, Arc<Recorder>, AgentSessionId) {
+    ) -> (Arc<alike_pty::Session>, Arc<Recorder>, AgentSessionId) {
         let id = self
             .runtime
             .create(plan, plan.workspace.clone(), None)
@@ -184,7 +184,7 @@ impl Fixture {
         &self,
         id: AgentSessionId,
         plan: &LaunchPlan,
-    ) -> (Arc<x8ai_pty::Session>, Arc<Recorder>) {
+    ) -> (Arc<alike_pty::Session>, Arc<Recorder>) {
         let recorder = Arc::new(Recorder::default());
         let authorized = authorize(plan, &self.trust, &self.approvals).expect("authorized");
         let session = self
@@ -541,7 +541,7 @@ while read -r line; do echo "got:$line"; done
 "#;
 
 fn claude_code() -> AgentDefinition {
-    x8ai_agents::builtin()
+    alike_agents::builtin()
         .into_iter()
         .find(|a| a.id.as_str() == "claude-code")
         .unwrap()
@@ -601,8 +601,8 @@ fn claude_code_launched_by_the_app_is_not_a_child_of_the_session_that_started_th
     )
     .unwrap();
     fs::set_permissions(&shell, fs::Permissions::from_mode(0o755)).unwrap();
-    let login = x8ai_agents::environment::resolve(&shell, &home, TIMEOUT).unwrap();
-    let var = |name| x8ai_agents::environment::var(&login, name);
+    let login = alike_agents::environment::resolve(&shell, &home, TIMEOUT).unwrap();
+    let var = |name| alike_agents::environment::var(&login, name);
     assert_eq!(var("CLAUDE_CODE_CHILD_SESSION"), Some("1"), "inherited");
 
     let launch = plan(&claude_code(), &login, &f.workspace).unwrap();

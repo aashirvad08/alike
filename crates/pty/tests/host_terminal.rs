@@ -1,12 +1,12 @@
-//! An app started from a terminal (`x8ai`, or `pnpm tauri dev`): its sessions
+//! An app started from a terminal (`alike`, or `pnpm tauri dev`): its sessions
 //! inherit its environment, except the variables that point at that terminal.
 //! The only test in its binary, since it changes the process environment.
 
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use x8ai_core::terminal::{TerminalExit, TerminalSize};
-use x8ai_pty::{Environment, Program, SessionEvents, Sessions};
+use alike_core::terminal::{TerminalExit, TerminalSize};
+use alike_pty::{Environment, Program, SessionEvents, Sessions};
 
 #[derive(Default)]
 struct Recorder {
@@ -48,7 +48,7 @@ fn a_session_is_not_told_it_runs_inside_the_apps_own_terminal() {
     unsafe {
         std::env::set_var("TMUX", "/tmp/tmux-501/default,1234,0");
         std::env::set_var("KITTY_WINDOW_ID", "3");
-        std::env::set_var("X8AI_INHERITED_TEST", "kept");
+        std::env::set_var("ALIKE_INHERITED_TEST", "kept");
     }
     let sessions = Sessions::default();
     let size = TerminalSize {
@@ -72,7 +72,7 @@ fn a_session_is_not_told_it_runs_inside_the_apps_own_terminal() {
         // Computed output, so the echoed input cannot match.
         session
             .write(
-                b"printf 'tmux=%s kitty=%s other=%s sum=%s\\n' \"${TMUX-absent}\" \"${KITTY_WINDOW_ID-absent}\" \"$X8AI_INHERITED_TEST\" \"$((40 + 2))\"\n"
+                b"printf 'tmux=%s kitty=%s other=%s sum=%s\\n' \"${TMUX-absent}\" \"${KITTY_WINDOW_ID-absent}\" \"$ALIKE_INHERITED_TEST\" \"$((40 + 2))\"\n"
                     .to_vec(),
             )
             .unwrap();

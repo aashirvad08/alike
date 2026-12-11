@@ -3,9 +3,9 @@
 //! app's dialogs ask (docs/agent-runtime.md); sessions run again, stopped,
 //! reviewed and removed (docs/multi-agent.md).
 //!
-//! Every question is answered in `x8ai` itself, by the user at their keyboard:
+//! Every question is answered in `alike` itself, by the user at their keyboard:
 //! nothing a program in a pane prints can answer it, since its output never
-//! reaches `x8ai`'s keys. Trust and approval are checked again, natively, just
+//! reaches `alike`'s keys. Trust and approval are checked again, natively, just
 //! before an agent runs (`Spaces::authorize`).
 
 use std::fs;
@@ -16,15 +16,15 @@ use std::path::{Path, PathBuf};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use std::sync::Arc;
 
-use x8ai_agents::adapter;
-use x8ai_agents::{AgentSession, LaunchPlan, SessionState};
-use x8ai_core::agent::{AgentDefinition, AgentSessionId, SessionConfiguration};
-use x8ai_core::mcp::{McpEnvSource, McpScope};
-use x8ai_core::model::CredentialState;
-use x8ai_core::skill::SkillScope;
-use x8ai_core::terminal::TerminalExit;
-use x8ai_mcp::{MaterialTransport, McpRuntime, Prepared, Selection};
-use x8ai_pty::{Environment, Program, SessionEvents};
+use alike_agents::adapter;
+use alike_agents::{AgentSession, LaunchPlan, SessionState};
+use alike_core::agent::{AgentDefinition, AgentSessionId, SessionConfiguration};
+use alike_core::mcp::{McpEnvSource, McpScope};
+use alike_core::model::CredentialState;
+use alike_core::skill::SkillScope;
+use alike_core::terminal::TerminalExit;
+use alike_mcp::{MaterialTransport, McpRuntime, Prepared, Selection};
+use alike_pty::{Environment, Program, SessionEvents};
 
 use super::{App, Ask, Dialog, Question, Then};
 use crate::agents::{Isolated, Key};
@@ -36,13 +36,13 @@ use crate::workers::Place;
 
 /// What a run of an agent gets besides its session's own choices.
 pub(super) struct Run<'a> {
-    /// `x8ai`'s own MCP server, to start agents (ADR 0026).
+    /// `alike`'s own MCP server, to start agents (ADR 0026).
     pub workers: bool,
     /// Its first prompt, for a worker.
     pub task: Option<&'a str>,
     /// Its pane's title.
     pub title: String,
-    pub size: x8ai_core::terminal::TerminalSize,
+    pub size: alike_core::terminal::TerminalSize,
 }
 
 /// Which row stays selected when the panel is read again.
@@ -287,7 +287,7 @@ impl App {
             self.complain(denied.to_string());
             return;
         }
-        if let Err(denied) = x8ai_mcp::authorize(&root, &selection.prepared, &trust, &approvals) {
+        if let Err(denied) = alike_mcp::authorize(&root, &selection.prepared, &trust, &approvals) {
             self.complain(denied.to_string());
             return;
         }
@@ -298,11 +298,11 @@ impl App {
         }
         plan.skills = skills
             .iter()
-            .map(x8ai_core::skill::Skill::reference)
+            .map(alike_core::skill::Skill::reference)
             .collect();
         match self.agents.create(&plan) {
             Ok(session) => {
-                // Where its workers open, for as long as x8ai runs.
+                // Where its workers open, for as long as alike runs.
                 if let Some(place) = draft.workers {
                     self.crews.entry(session).or_default().place = place;
                 }
@@ -315,7 +315,7 @@ impl App {
 
     /// Asks to allow what is not allowed yet in the plan's folder: the
     /// agent's launch (its program, and its provider if a model was chosen),
-    /// MCP servers as they would run, and starting agents with `x8ai`'s own
+    /// MCP servers as they would run, and starting agents with `alike`'s own
     /// server if it gets that (`workers`). Returns whether all is allowed.
     fn approved_or_ask(
         &mut self,
@@ -328,14 +328,14 @@ impl App {
         let agent = !self.spaces.is_approved(plan);
         let approvals = self.services.mcp_approvals();
         let servers: Vec<Prepared> =
-            x8ai_mcp::unapproved(&plan.workspace, &selection.prepared, &approvals)
+            alike_mcp::unapproved(&plan.workspace, &selection.prepared, &approvals)
                 .into_iter()
                 .cloned()
                 .collect();
         let workers = workers
             && !approvals.is_built_in_approved(
                 &plan.workspace,
-                x8ai_core::mcp::WORKERS_SERVER,
+                alike_core::mcp::WORKERS_SERVER,
                 crate::workers::VERSION,
             );
         if !agent && servers.is_empty() && !workers {
@@ -418,7 +418,7 @@ impl App {
             .and_then(|old| {
                 let layout = self.space_layout()?;
                 let body = layout.panes.area_of(old)?.body;
-                Some(x8ai_core::terminal::TerminalSize {
+                Some(alike_core::terminal::TerminalSize {
                     cols: body.width.max(1),
                     rows: body.height.max(1),
                 })
@@ -474,11 +474,11 @@ impl App {
         )?;
         let trust = self.spaces.trust_store();
         let approvals = self.services.mcp_approvals();
-        x8ai_mcp::authorize(root, &selection.prepared, &trust, &approvals)
+        alike_mcp::authorize(root, &selection.prepared, &trust, &approvals)
             .map_err(|denied| denied.to_string())?;
         let tools = run.workers.then(|| {
             Arc::new(crate::workers::WorkerTools::new(id, self.tx.clone()))
-                as Arc<dyn x8ai_mcp::builtin::Tools>
+                as Arc<dyn alike_mcp::builtin::Tools>
         });
         let plan = self.agents.start_mcp(
             &self.services,
@@ -585,7 +585,7 @@ impl App {
         let transports = &definition.capabilities.mcp_transports;
         if let Err(reason) = adapter::mcp_support(agent, transports) {
             self.say(format!(
-                "{} cannot use MCP servers from x8ai: {reason}",
+                "{} cannot use MCP servers from alike: {reason}",
                 definition.name
             ));
             return;
@@ -634,7 +634,7 @@ impl App {
         };
         if let Err(reason) = adapter::skills_support(agent) {
             self.say(format!(
-                "{} cannot take skills from x8ai: {reason}",
+                "{} cannot take skills from alike: {reason}",
                 definition.name
             ));
             return;
@@ -699,7 +699,7 @@ impl App {
     }
 
     /// `w` on an agent: whether its next session can start agents, with
-    /// `x8ai`'s own MCP server (ADR 0026), and where they open: beside it, then
+    /// `alike`'s own MCP server (ADR 0026), and where they open: beside it, then
     /// in a tab of their own (ADR 0028), then none again.
     fn toggle_workers(&mut self, agent: &str) {
         let Some(definition) = self.agents.definition(agent).cloned() else {
@@ -707,7 +707,7 @@ impl App {
         };
         let transports = &definition.capabilities.mcp_transports;
         let support = adapter::mcp_support(agent, transports).and_then(|()| {
-            if transports.contains(&x8ai_core::mcp::McpTransportKind::Stdio) {
+            if transports.contains(&alike_core::mcp::McpTransportKind::Stdio) {
                 Ok(())
             } else {
                 Err("it takes no stdio MCP servers".to_owned())
@@ -801,7 +801,7 @@ impl App {
                     credential,
                     ..
                 } => format!(
-                    "Model: {model} from {provider_name}, at {endpoint}. {name} sends your code and prompts there{}; x8ai's setting replaces any in your shell for these sessions.",
+                    "Model: {model} from {provider_name}, at {endpoint}. {name} sends your code and prompts there{}; alike's setting replaces any in your shell for these sessions.",
                     if *credential == CredentialState::InKeychain { ", with your saved key" } else { "" }
                 ),
                 SessionConfiguration::Agent { .. } => {
@@ -823,7 +823,7 @@ impl App {
         }
         if workers {
             lines.push(format!(
-                "x8ai (built in): {name} may start agents already allowed in this folder, up to {} at a time, each in a pane beside it and a worktree of its own, and read their screens and changes. Each uses your provider account.",
+                "alike (built in): {name} may start agents already allowed in this folder, up to {} at a time, each in a pane beside it and a worktree of its own, and read their screens and changes. Each uses your provider account.",
                 crate::workers::MAX_RUNNING
             ));
         }
@@ -931,7 +931,7 @@ impl App {
             return;
         }
         if !servers.is_empty() {
-            let pairs: Vec<(&str, &x8ai_mcp::Material)> = servers
+            let pairs: Vec<(&str, &alike_mcp::Material)> = servers
                 .iter()
                 .map(|p| (p.server.id.as_str(), &p.material))
                 .collect();
@@ -943,7 +943,7 @@ impl App {
         if workers
             && let Err(error) = self.services.mcp_approvals().approve_built_in(
                 root,
-                x8ai_core::mcp::WORKERS_SERVER,
+                alike_core::mcp::WORKERS_SERVER,
                 crate::workers::VERSION,
             )
         {
@@ -1029,7 +1029,7 @@ impl App {
         };
         let text = crate::agents::review(&session.name, &changes);
         let file = std::env::temp_dir().join(format!(
-            "x8ai-review-{}-{}.txt",
+            "alike-review-{}-{}.txt",
             std::process::id(),
             session.id.0
         ));
@@ -1073,7 +1073,7 @@ impl App {
                 .current
                 .id
                 .iter()
-                .map(|id| ("X8AI_SPACE".to_owned(), id.clone()))
+                .map(|id| ("ALIKE_SPACE".to_owned(), id.clone()))
                 .collect(),
         };
         let size = self.new_pane_size(at);
@@ -1320,7 +1320,7 @@ fn describe_server(prepared: &Prepared, agent: &str) -> String {
                 format!(" Variables: {}.", variables.join(", "))
             };
             format!(
-                "MCP server {} (stdio): {command}. Started by x8ai when {agent} connects, with no other variables of yours.{variables}",
+                "MCP server {} (stdio): {command}. Started by alike when {agent} connects, with no other variables of yours.{variables}",
                 server.name
             )
         }
@@ -1354,7 +1354,7 @@ fn write_private(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use x8ai_core::id::IntegrationId;
+    use alike_core::id::IntegrationId;
 
     use super::*;
     use crate::spaces::Spaces;

@@ -5,13 +5,13 @@ use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use nix::sys::signal::kill;
-use nix::unistd::Pid;
-use x8ai_core::terminal::{TerminalExit, TerminalSize};
-use x8ai_pty::{
+use alike_core::terminal::{TerminalExit, TerminalSize};
+use alike_pty::{
     ACK_BYTES, Environment, Error, FLOW_WINDOW, KILL_GRACE, Program, Session, SessionEvents,
     Sessions,
 };
+use nix::sys::signal::kill;
+use nix::unistd::Pid;
 
 const SIZE: TerminalSize = TerminalSize { cols: 80, rows: 24 };
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -532,12 +532,12 @@ fn the_login_shell_starts_in_the_requested_directory() {
     let dir = std::fs::canonicalize(workspace.path()).unwrap();
     let (session, recorder) = start(&Program::LoginShell {
         cwd: Some(dir.clone()),
-        env: vec![("X8AI_SPACE".into(), "ws-abcdef".into())],
+        env: vec![("ALIKE_SPACE".into(), "ws-abcdef".into())],
     });
     assert_eq!(session.cwd(), dir.display().to_string());
     type_line(
         &session,
-        "printf 'cwd=%s sum=%s space=%s\\n' \"$(pwd -P)\" \"$((1 + 1))\" \"$X8AI_SPACE\"",
+        "printf 'cwd=%s sum=%s space=%s\\n' \"$(pwd -P)\" \"$((1 + 1))\" \"$ALIKE_SPACE\"",
     );
     recorder.wait_for_output("sum=2");
     assert!(

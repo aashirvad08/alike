@@ -5,7 +5,7 @@
 //! nothing, holds no secret (validation refuses credential-like text), and has
 //! no way to change a provider, an MCP server, an agent's configuration, trust or
 //! approvals. Built-in skills ship with the app; user skills are in
-//! `skills.json` (0600). An agent's adapter (`x8ai-agents`) passes the skills of
+//! `skills.json` (0600). An agent's adapter (`alike-agents`) passes the skills of
 //! a session to the agent, for that session only.
 //!
 //! A session records each skill's id, version and fingerprint. A later run uses
@@ -20,8 +20,8 @@ pub use registry::{Error, SkillRegistry, builtin};
 
 use std::path::Path;
 
-use x8ai_core::id::IntegrationId;
-use x8ai_core::skill::{Skill, SkillRef, SkillScope};
+use alike_core::id::IntegrationId;
+use alike_core::skill::{Skill, SkillRef, SkillScope};
 
 /// The skills a new session in `root` gets: every global skill, every skill of
 /// this workspace, and the session skills in `chosen`.

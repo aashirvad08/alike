@@ -8,10 +8,10 @@
 
 use std::path::{Path, PathBuf};
 
+use alike_core::definition::DefinitionError;
+use alike_core::id::IntegrationId;
+use alike_core::mcp::{McpScope, McpScopeKind, McpServer, McpServerInput};
 use serde::{Deserialize, Serialize};
-use x8ai_core::definition::DefinitionError;
-use x8ai_core::id::IntegrationId;
-use x8ai_core::mcp::{McpScope, McpScopeKind, McpServer, McpServerInput};
 
 use crate::files::{Source, read_json, write_private};
 
@@ -103,8 +103,8 @@ impl Registry {
         )
     }
 
-    /// Reads the file again: another x8ai may have changed it. Keeps what is
-    /// held when it cannot be read; returns the warnings.
+    /// Reads the file again: another instance of alike may have changed it.
+    /// Keeps what is held when it cannot be read; returns the warnings.
     pub fn reload(&mut self) -> Vec<String> {
         let (read, warnings) = Self::load(self.file.path.clone());
         if read.file.unreadable.is_none() {

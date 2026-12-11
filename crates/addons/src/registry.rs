@@ -1,7 +1,7 @@
 //! The built-in add-ons. The list is part of the app: nothing outside it (the
 //! webview, a store file, a folder) can add one, or change what one runs.
 
-use x8ai_core::addon::{AddonGroup, AddonReach};
+use alike_core::addon::{AddonGroup, AddonReach};
 
 /// An add-on, as the app defines it.
 #[derive(Debug)]
@@ -61,7 +61,7 @@ pub enum Install {
 
 /// LazyVim's own configuration: Neovim reads it only where `NVIM_APPNAME` names
 /// it, so the user's `~/.config/nvim` is neither used nor changed.
-pub const LAZYVIM_CONFIG: &str = "x8ai-lazyvim";
+pub const LAZYVIM_CONFIG: &str = "alike-lazyvim";
 
 /// Every add-on, in the order the list shows them. Shell add-ons are also
 /// turned on in this order, which is why syntax highlighting, which must come

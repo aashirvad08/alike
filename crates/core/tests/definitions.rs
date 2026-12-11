@@ -6,9 +6,9 @@
 
 use std::collections::BTreeSet;
 
-use x8ai_core::agent::AgentDefinition;
-use x8ai_core::definition::IntegrationDefinition;
-use x8ai_core::model::ModelProviderDefinition;
+use alike_core::agent::AgentDefinition;
+use alike_core::definition::IntegrationDefinition;
+use alike_core::model::ModelProviderDefinition;
 
 const FIXTURES: &str = include_str!("fixtures/definitions.json");
 

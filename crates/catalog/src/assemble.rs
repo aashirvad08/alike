@@ -2,16 +2,16 @@
 
 use std::collections::BTreeSet;
 
-use x8ai_core::agent::{AgentAvailability, AgentStatus};
-use x8ai_core::catalog::{
+use alike_core::agent::{AgentAvailability, AgentStatus};
+use alike_core::catalog::{
     CatalogDetails, CatalogItem, CatalogItemType, CatalogList, CatalogSource, CatalogStatus,
 };
-use x8ai_core::mcp::{McpServerStatus, McpTransportKind};
-use x8ai_core::model::{
+use alike_core::mcp::{McpServerStatus, McpTransportKind};
+use alike_core::model::{
     CredentialState, LocalAvailability, ModelDefinition, ModelSource, ProviderApi, ProviderKind,
     ProviderStatus,
 };
-use x8ai_core::skill::{SkillSource, SkillStatus};
+use alike_core::skill::{SkillSource, SkillStatus};
 
 use crate::metadata::Metadata;
 
@@ -357,7 +357,7 @@ fn mcp_item(status: &McpServerStatus) -> CatalogItem {
         .iter()
         .map(|s| format!("{} saved as a secret", s.name))
         .collect();
-    if let x8ai_core::mcp::McpServerTransport::Stdio { command, .. } = &server.transport {
+    if let alike_core::mcp::McpServerTransport::Stdio { command, .. } = &server.transport {
         requirements.push(format!("`{command}` installed (the app installs nothing)"));
     }
     requirements.push("Allowed in the folder, in the approval dialog, before it runs".to_owned());
@@ -396,7 +396,7 @@ fn skill_item(status: &SkillStatus) -> CatalogItem {
         description: skill.description.clone(),
         catalog_version: Some(skill.version.to_string()),
         software_version: None,
-        publisher: (skill.source == SkillSource::Builtin).then(|| "x8ai Workspace".to_owned()),
+        publisher: (skill.source == SkillSource::Builtin).then(|| "alike".to_owned()),
         source: match skill.source {
             SkillSource::Builtin => CatalogSource::Builtin,
             SkillSource::User => CatalogSource::UserDefined,

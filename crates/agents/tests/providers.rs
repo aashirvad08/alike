@@ -11,18 +11,18 @@ use std::process::Command;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use x8ai_agents::adapter::{ConfigureError, configure, route, shell_variables, support};
-use x8ai_agents::{AgentRuntime, Isolation, LaunchPlan, RunError, authorize, builtin, plan};
-use x8ai_core::agent::{AgentDefinition, SessionConfiguration};
-use x8ai_core::model::{CredentialState, ModelProviderDefinition, ModelSelection};
-use x8ai_core::terminal::{TerminalExit, TerminalSize};
-use x8ai_git::Git;
-use x8ai_pty::{Environment, Program, SessionEvents, Sessions};
-use x8ai_secrets::SecretValue;
-use x8ai_workspace::{ApprovalStore, TrustStore};
+use alike_agents::adapter::{ConfigureError, configure, route, shell_variables, support};
+use alike_agents::{AgentRuntime, Isolation, LaunchPlan, RunError, authorize, builtin, plan};
+use alike_core::agent::{AgentDefinition, SessionConfiguration};
+use alike_core::model::{CredentialState, ModelProviderDefinition, ModelSelection};
+use alike_core::terminal::{TerminalExit, TerminalSize};
+use alike_git::Git;
+use alike_pty::{Environment, Program, SessionEvents, Sessions};
+use alike_secrets::SecretValue;
+use alike_workspace::{ApprovalStore, TrustStore};
 
 /// Not a key: never valid anywhere.
-const TEST_KEY: &str = "sk-x8ai-test-0000-invalid-not-a-real-key";
+const TEST_KEY: &str = "sk-alike-test-0000-invalid-not-a-real-key";
 const SHELL_KEY: &str = "sk-shell-test-1111-invalid";
 
 const SIZE: TerminalSize = TerminalSize {
@@ -43,7 +43,7 @@ echo "done"
 "#;
 
 fn provider(id: &str) -> ModelProviderDefinition {
-    x8ai_providers::builtin()
+    alike_providers::builtin()
         .into_iter()
         .find(|p| p.id.as_str() == id)
         .unwrap()
@@ -420,7 +420,7 @@ fn opencode_gets_the_model_and_a_pinned_endpoint_in_its_inline_configuration() {
 fn codex_gets_the_model_and_a_pinned_provider_for_this_run_only() {
     let m = machine();
     let plan = m.configured("codex", "openai", "gpt-6.1-sol");
-    let provider_arg = |key: &str, value: &str| format!("model_providers.x8ai.{key}=\"{value}\"");
+    let provider_arg = |key: &str, value: &str| format!("model_providers.alike.{key}=\"{value}\"");
     assert_eq!(
         plan.extra_args,
         [
@@ -429,17 +429,17 @@ fn codex_gets_the_model_and_a_pinned_provider_for_this_run_only() {
             "-c".to_owned(),
             provider_arg("base_url", "https://api.openai.com/v1"),
             "-c".to_owned(),
-            provider_arg("env_key", "X8AI_CODEX_API_KEY"),
+            provider_arg("env_key", "ALIKE_CODEX_API_KEY"),
             "-c".to_owned(),
             provider_arg("wire_api", "responses"),
             "-c".to_owned(),
-            "model_provider=\"x8ai\"".to_owned(),
+            "model_provider=\"alike\"".to_owned(),
             "-m".to_owned(),
             "gpt-6.1-sol".to_owned(),
         ]
     );
     // The key is in the app's variable, never an argument; the shell's is gone.
-    assert_eq!(var(&plan, "X8AI_CODEX_API_KEY"), Some(TEST_KEY));
+    assert_eq!(var(&plan, "ALIKE_CODEX_API_KEY"), Some(TEST_KEY));
     assert!(plan.extra_args.iter().all(|a| !a.contains(TEST_KEY)));
     assert_eq!(var(&plan, "OPENAI_API_KEY"), None);
     assert_eq!(
@@ -573,7 +573,7 @@ fn a_new_provider_or_endpoint_needs_approval_and_a_new_model_does_not() {
         m.plan("claude-code"),
         &provider("anthropic"),
         "claude-sonnet-5",
-        Some(&SecretValue::new("sk-x8ai-test-2222-rotated").unwrap()),
+        Some(&SecretValue::new("sk-alike-test-2222-rotated").unwrap()),
     )
     .unwrap();
     assert!(authorize(&rotated, &trust, &approvals).is_ok());
@@ -669,10 +669,10 @@ fn the_key_reaches_the_agent_and_is_written_nowhere() {
     let env = m.shell();
     let git_cli = Git::new(PathBuf::from("/usr/bin/git"), &env);
     let repo = git_cli.repository(&repo_dir).unwrap().unwrap();
-    let isolation = Isolation::new(m.root.join("home/.x8ai/worktrees"));
+    let isolation = Isolation::new(m.root.join("home/.alike/worktrees"));
     let (mut trust, _) = TrustStore::load(m.root.join("data/trusted.json"));
     let (mut approvals, _) = ApprovalStore::load(m.root.join("data/approvals.json"));
-    let (mut settings, _) = x8ai_providers::Settings::load(m.root.join("data/providers.json"));
+    let (mut settings, _) = alike_providers::Settings::load(m.root.join("data/providers.json"));
     settings
         .add_model("openrouter", "anthropic/claude-sonnet-5")
         .unwrap();
@@ -786,9 +786,9 @@ fn a_tampered_model_in_worktree_metadata_is_not_used() {
     git(&repo_dir, &["commit", "-qm", "start"]);
     let git_cli = Git::new(PathBuf::from("/usr/bin/git"), &m.shell());
     let repo = git_cli.repository(&repo_dir).unwrap().unwrap();
-    let isolation = Isolation::new(m.root.join("home/.x8ai/worktrees"));
+    let isolation = Isolation::new(m.root.join("home/.alike/worktrees"));
     let selection = ModelSelection {
-        provider: x8ai_core::id::IntegrationId::new("anthropic").unwrap(),
+        provider: alike_core::id::IntegrationId::new("anthropic").unwrap(),
         model: "claude-sonnet-5".into(),
     };
     let agent_id = agent("claude-code").id;

@@ -1,6 +1,6 @@
 [package]
-name = "x8ai"
-description = "x8ai Workspace in the terminal: the `x8ai` command, a full-screen program that hosts the same spaces and shells as the desktop app. No Tauri."
+name = "alike"
+description = "The `alike` command: the workspace in the terminal, a full-screen program that hosts the same spaces and shells as the desktop app. No Tauri."
 # Released on its own: a tag v<version> publishes it (.github/workflows/release.yml).
 version = "0.7.1"
 edition.workspace = true
@@ -8,34 +8,34 @@ rust-version.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "x8ai"
+name = "alike"
 path = "src/main.rs"
 
 [dependencies]
-x8ai-core.workspace = true
-x8ai-pty.workspace = true
-x8ai-workspace.workspace = true
-x8ai-agents.workspace = true
-x8ai-git.workspace = true
-x8ai-mcp.workspace = true
-x8ai-providers.workspace = true
-x8ai-secrets.workspace = true
-x8ai-skills.workspace = true
-x8ai-catalog.workspace = true
-x8ai-addons.workspace = true
+alike-core.workspace = true
+alike-pty.workspace = true
+alike-workspace.workspace = true
+alike-agents.workspace = true
+alike-git.workspace = true
+alike-mcp.workspace = true
+alike-providers.workspace = true
+alike-secrets.workspace = true
+alike-skills.workspace = true
+alike-catalog.workspace = true
+alike-addons.workspace = true
 ratatui.workspace = true
 alacritty_terminal.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 unicode-width = "0.2"
 # The account's full name, for the greeting, from the user database; whether
-# the `x8ai` that left MCP sockets behind is gone; and for the background
-# `x8ai`: a session of its own, its lock, and who connects to its socket.
+# the `alike` that left MCP sockets behind is gone; and for the background
+# `alike`: a session of its own, its lock, and who connects to its socket.
 nix = { workspace = true, features = ["user", "signal", "process", "fs", "socket"] }
 # The version ratatui draws with, for its events in serde form: the terminal
-# sends them to the background `x8ai` (ADR 0024).
+# sends them to the background `alike` (ADR 0024).
 crossterm = { version = "0.29", default-features = false, features = ["events", "bracketed-paste", "serde"] }
-# The background `x8ai` ends cleanly on SIGTERM (`x8ai --stop`). Already built
+# The background `alike` ends cleanly on SIGTERM (`alike --stop`). Already built
 # for crossterm.
 signal-hook = "0.3"
 

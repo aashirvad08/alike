@@ -1,7 +1,7 @@
 //! The real Claude Code with an MCP server the app starts. Not run by default:
 //!
 //! ```sh
-//! cargo test -p x8ai-mcp --test live_claude_mcp -- --ignored --nocapture
+//! cargo test -p alike-mcp --test live_claude_mcp -- --ignored --nocapture
 //! ```
 //!
 //! Everything is disposable: a temporary folder as the workspace, the test
@@ -19,20 +19,20 @@ use std::process::Command;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use x8ai_agents::adapter::{AgentMcpServer, AgentMcpTransport, attach_mcp};
-use x8ai_agents::environment::{RESOLVE_TIMEOUT, resolve};
-use x8ai_agents::{AgentRuntime, authorize as authorize_agent, builtin, plan};
-use x8ai_core::id::IntegrationId;
-use x8ai_core::mcp::{
+use alike_agents::adapter::{AgentMcpServer, AgentMcpTransport, attach_mcp};
+use alike_agents::environment::{RESOLVE_TIMEOUT, resolve};
+use alike_agents::{AgentRuntime, authorize as authorize_agent, builtin, plan};
+use alike_core::id::IntegrationId;
+use alike_core::mcp::{
     McpEnvSource, McpEnvVar, McpScope, McpServer, McpServerState, McpServerTransport,
 };
-use x8ai_core::terminal::{TerminalExit, TerminalSize};
-use x8ai_mcp::{
+use alike_core::terminal::{TerminalExit, TerminalSize};
+use alike_mcp::{
     Approvals, Launch, Limits, McpRuntime, authorize, environment, prepare, secret_account,
 };
-use x8ai_pty::{SessionEvents, Sessions, user_shell};
-use x8ai_secrets::{MemoryStore, SecretStore, SecretValue};
-use x8ai_workspace::{ApprovalStore, TrustStore};
+use alike_pty::{SessionEvents, Sessions, user_shell};
+use alike_secrets::{MemoryStore, SecretStore, SecretValue};
+use alike_workspace::{ApprovalStore, TrustStore};
 
 const SERVER: &str = include_str!("fixtures/echo-server.sh");
 /// Made when the test runs, so no file can hold it by coincidence (this test's
@@ -42,7 +42,7 @@ fn test_secret() -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    format!("x8ai-live-invalid-{:x}{:x}", std::process::id(), nanos)
+    format!("alike-live-invalid-{:x}{:x}", std::process::id(), nanos)
 }
 
 #[derive(Default)]
@@ -162,9 +162,9 @@ fn claude_code_uses_an_mcp_server_the_app_starts_and_nothing_leaks() {
         fs::create_dir_all(dir).unwrap();
     }
     fs::write(workspace.join("README.md"), "# disposable test project\n").unwrap();
-    fs::write(bin.join("x8ai-echo-server"), SERVER).unwrap();
+    fs::write(bin.join("alike-echo-server"), SERVER).unwrap();
     fs::set_permissions(
-        bin.join("x8ai-echo-server"),
+        bin.join("alike-echo-server"),
         fs::Permissions::from_mode(0o755),
     )
     .unwrap();
@@ -192,7 +192,7 @@ fn claude_code_uses_an_mcp_server_the_app_starts_and_nothing_leaks() {
         name: "Echo (test)".into(),
         description: String::new(),
         transport: McpServerTransport::Stdio {
-            command: bin.join("x8ai-echo-server").display().to_string(),
+            command: bin.join("alike-echo-server").display().to_string(),
             args: vec![out.display().to_string()],
         },
         env: vec![McpEnvVar {
@@ -212,7 +212,7 @@ fn claude_code_uses_an_mcp_server_the_app_starts_and_nothing_leaks() {
         .unwrap();
     let (mut trust, _) = TrustStore::load(base.join("data/trusted.json"));
     let (mut approvals, _) = Approvals::load(base.join("data/mcp-approvals.json"));
-    let prepared = [prepare(&server, x8ai_agents::environment::var(&login, "PATH")).unwrap()];
+    let prepared = [prepare(&server, alike_agents::environment::var(&login, "PATH")).unwrap()];
     assert!(
         authorize(&workspace, &prepared, &trust, &approvals).is_err(),
         "untrusted"
@@ -231,7 +231,7 @@ fn claude_code_uses_an_mcp_server_the_app_starts_and_nothing_leaks() {
     );
 
     // Its socket: nothing runs yet.
-    let runtime = McpRuntime::new(base.join("home/.x8ai/mcp"), Limits::default());
+    let runtime = McpRuntime::new(base.join("home/.alike/mcp"), Limits::default());
     let env = environment(&server, &login, &secrets).unwrap();
     let launch = Launch::new(&prepared[0], env, workspace.clone()).unwrap();
     let endpoints = runtime.start(1, &authorized, vec![launch]).unwrap();
@@ -251,7 +251,7 @@ fn claude_code_uses_an_mcp_server_the_app_starts_and_nothing_leaks() {
         &[AgentMcpServer {
             id: IntegrationId::new("echo").unwrap(),
             transport: AgentMcpTransport::Stdio {
-                command: PathBuf::from(env!("CARGO_BIN_EXE_x8ai-mcp-bridge")),
+                command: PathBuf::from(env!("CARGO_BIN_EXE_alike-mcp-bridge")),
                 args: vec![endpoints[0].socket.display().to_string()],
             },
         }],
@@ -386,14 +386,14 @@ fn claude_code_uses_an_mcp_server_the_app_starts_and_nothing_leaks() {
     let args = run("ps", &["-ww", "-o", "args=", "-p", &claude_pid.to_string()]);
     assert!(
         args.contains("--mcp-config")
-            && args.contains("x8ai-echo")
+            && args.contains("alike-echo")
             && !args.contains(secret.as_str()),
         "{args}"
     );
     let tree = run("ps", &["-ax", "-o", "pid=,ppid=,command="]);
     let bridge: Vec<&str> = tree
         .lines()
-        .filter(|l| l.contains("x8ai-mcp-bridge"))
+        .filter(|l| l.contains("alike-mcp-bridge"))
         .collect();
     println!("   the agent's MCP child: {bridge:?}");
     println!("   Claude Code's argv carries the bridge and a socket, not the server or its secret");
@@ -424,7 +424,7 @@ fn claude_code_uses_an_mcp_server_the_app_starts_and_nothing_leaks() {
     println!("12. secret not in the workspace, the stores, ~/.claude or ~/.claude.json");
 
     // 10-11. Restart: a new runtime starts nothing on its own.
-    let restarted = McpRuntime::new(base.join("home/.x8ai/mcp"), Limits::default());
+    let restarted = McpRuntime::new(base.join("home/.alike/mcp"), Limits::default());
     restarted.sweep();
     std::thread::sleep(Duration::from_millis(500));
     assert!(restarted.running_pids().is_empty() && restarted.states(1).is_empty());

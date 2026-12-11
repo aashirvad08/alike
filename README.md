@@ -1,21 +1,21 @@
-# x8ai Workspace
+# alike
 
 **A workspace for coding with AI agents, in your own terminal, on macOS.**
 
-`x8ai` turns the terminal you already use into a workspace: your shells in tabs
+`alike` turns the terminal you already use into a workspace: your shells in tabs
 and split panes, your project's files, your editor, and the coding agents you
 already use, such as Claude Code, OpenCode and Codex. Pick an agent, choose the
 model it should use, and let it work. Each agent gets its own copy of your
 repository, so it never touches your checkout, and you review what it changed.
-Close the terminal and everything keeps running; run `x8ai` again and it's all
+Close the terminal and everything keeps running; run `alike` again and it's all
 there.
 
 ```sh
-brew install aashirvad08/tap/x8ai
-x8ai
+brew install aashirvad08/tap/alike
+alike
 ```
 
-x8ai doesn't come with its own AI. It runs the agents and models you choose,
+alike doesn't come with its own AI. It runs the agents and models you choose,
 and it doesn't favor any vendor.
 
 ---
@@ -46,19 +46,19 @@ and it doesn't favor any vendor.
 - **Set up a space's terminals with add-ons**, such as Starship, fzf or
   ripgrep, without editing your `~/.zshrc`.
 - **Close the terminal; nothing stops.** Your shells and agents keep running in
-  the background, and `x8ai` brings them back, in this terminal or another.
+  the background, and `alike` brings them back, in this terminal or another.
 
 ## Supported agents and providers
 
-| Agent | Choose its model in x8ai | MCP servers | Skills |
+| Agent | Choose its model in alike | MCP servers | Skills |
 | --- | --- | --- | --- |
 | [Claude Code](https://docs.anthropic.com/en/docs/claude-code) | Anthropic, OpenRouter, Ollama | ✓ | ✓ |
 | [OpenCode](https://opencode.ai) | Anthropic, OpenAI, Google, OpenRouter, Ollama | ✓ | — |
 | [Codex](https://github.com/openai/codex) | OpenAI | — | — |
 
 Any agent can also use its own configuration, exactly as it does in your
-terminal. You install the agents yourself; x8ai finds them on your `PATH`. Any
-other command-line tool runs in x8ai's shells as usual.
+terminal. You install the agents yourself; alike finds them on your `PATH`. Any
+other command-line tool runs in alike's shells as usual.
 
 ---
 
@@ -68,14 +68,14 @@ other command-line tool runs in x8ai's shells as usual.
 [Homebrew](https://brew.sh).
 
 ```sh
-brew install aashirvad08/tap/x8ai
-x8ai
+brew install aashirvad08/tap/alike
+alike
 ```
 
 **Install an agent** if you don't have one yet, for example Claude Code,
-OpenCode or Codex, following its own instructions. x8ai doesn't install them.
+OpenCode or Codex, following its own instructions. alike doesn't install them.
 
-x8ai works in any terminal: Terminal, iTerm2, Ghostty, kitty, WezTerm, the
+alike works in any terminal: Terminal, iTerm2, Ghostty, kitty, WezTerm, the
 terminal in your editor. It paints the app's own colors, dark or light as macOS
 is, so it looks the same in each; they are exact in a terminal that shows
 24-bit color, as all of these do.
@@ -83,19 +83,19 @@ is, so it looks the same in each; they are exact in a terminal that shows
 **Update:**
 
 ```sh
-brew upgrade x8ai
-x8ai --stop     # ends the old version running in the background, with its shells and agents
-x8ai
+brew upgrade alike
+alike --stop    # ends the old version running in the background, with its shells and agents
+alike
 ```
 
 Until you stop it (or quit it with Ctrl-g q), the version already running stays,
-and x8ai tells you a newer one is installed.
+and alike tells you a newer one is installed.
 
 **Uninstall:**
 
 ```sh
-x8ai --stop
-brew uninstall x8ai
+alike --stop
+brew uninstall alike
 ```
 
 To remove your data too, see [Where your data lives](#where-your-data-lives).
@@ -106,19 +106,19 @@ To remove your data too, see [Where your data lives](#where-your-data-lives).
 
 ### 1. Open a space
 
-`x8ai` starts on the **Welcome** screen: a greeting and a command line. Each
+`alike` starts on the **Welcome** screen: a greeting and a command line. Each
 folder you work in is a *space*. Type a command:
 
 | Command | What it does |
 | --- | --- |
-| `/cd <folder>` | Opens a space: a recent one by its name or path (`/cd gym`), or any folder (`/cd ~/code/app`, `/cd ../app`, relative to where you ran `x8ai`). Tab completes folders. |
+| `/cd <folder>` | Opens a space: a recent one by its name or path (`/cd gym`), or any folder (`/cd ~/code/app`, `/cd ../app`, relative to where you ran `alike`). Tab completes folders. |
 | `/new <name>` | Makes a new, empty space in `~/Workspaces/<name>` and opens it. |
 | `/home` | The workspace with no folder, with a shell in your home folder. |
 
 Typing `/` lists every command. On an empty line, ↑↓ and Enter open one of your
-recent spaces, and Esc goes back to the space that is open. Run `x8ai` in a
-folder and the Welcome offers it: Enter on the empty line opens it. `x8ai
-<folder>` (or `x8ai .`) opens a folder right away, without the Welcome.
+recent spaces, and Esc goes back to the space that is open. Run `alike` in a
+folder and the Welcome offers it: Enter on the empty line opens it. `alike
+<folder>` (or `alike .`) opens a folder right away, without the Welcome.
 
 ### 2. Get around a space
 
@@ -145,7 +145,7 @@ Press **Ctrl-g a** for the Agents panel. It lists Claude Code, OpenCode and
 Codex (whichever you have installed) and the space's agent sessions. Choose an
 agent and press **Enter**.
 
-The first time, x8ai asks you to **trust the folder**: agents run only in
+The first time, alike asks you to **trust the folder**: agents run only in
 folders you trust. Trust a folder only if you trust its contents, since a
 repository can contain files that try to steer an agent. Then it asks you to
 **allow the agent** there, and shows:
@@ -178,11 +178,11 @@ To bring an agent's work into your branch, use Git as usual, for example
 `git merge agent/claude-code/…`.
 
 In a folder that isn't a Git repository, one agent works directly in the folder
-at a time, and x8ai tells you that the agent isn't isolated.
+at a time, and alike tells you that the agent isn't isolated.
 
 ### 5. Choose a model (optional)
 
-By default an agent uses its own settings. To pick a model in x8ai instead:
+By default an agent uses its own settings. To pick a model in alike instead:
 
 1. Press **Ctrl-g m** for Models. On a provider, press **s** and paste its API
    key. It is saved in your macOS Keychain, typed as dots, and never shown
@@ -191,7 +191,7 @@ By default an agent uses its own settings. To pick a model in x8ai instead:
    next launch does. (Or, in the Agents panel, press **m** on the agent.)
 
 For **local models**, install and start [Ollama](https://ollama.com) yourself,
-then press **r** in Models. x8ai looks for Ollama only when you ask.
+then press **r** in Models. alike looks for Ollama only when you ask.
 
 ### 6. Add MCP servers (optional)
 
@@ -233,7 +233,7 @@ Press **Ctrl-g e** for Add-ons, choose a tool and press **Enter**:
 | Tools | ripgrep, fd, lazygit, bat, Memray |
 | Look | JetBrains Mono Nerd Font |
 
-If it isn't on your Mac yet, x8ai shows the exact Homebrew command first
+If it isn't on your Mac yet, alike shows the exact Homebrew command first
 (`brew install starship`), and runs it in a tab you can watch once you press
 **y**. It never uses `sudo`.
 
@@ -257,22 +257,22 @@ Every space has an id, shown on the Welcome screen (`gymRL ws-k3f9qa`).
 this one's add-ons. It also offers the agents' launch choices (model, MCP
 servers and skills chosen at launch, **w**), and copies of the MCP servers and
 skills that belong to this folder, a server's saved secrets with it. You tick
-what goes, x8ai says exactly what before **y**, and the copies are the other
+what goes, alike says exactly what before **y**, and the copies are the other
 folder's own from then on. Trust and approvals never go: the other folder is
 asked about as usual.
 
 ### 9. Close the terminal; nothing stops
 
-x8ai keeps your spaces, shells and agents in a background process of its own.
+alike keeps your spaces, shells and agents in a background process of its own.
 Close the terminal window, press **Ctrl-g d**, or type `/detach`, and they keep
-running: an agent goes on working. Run `x8ai` again, in this terminal or
+running: an agent goes on working. Run `alike` again, in this terminal or
 another: it opens on the Welcome, and Esc goes back to everything as you left it
-(`x8ai <folder>` opens that folder instead). One terminal shows x8ai at a time: opening it in a second one moves it
+(`alike <folder>` opens that folder instead). One terminal shows alike at a time: opening it in a second one moves it
 there.
 
 **Ctrl-g q** (or `/quit`) quits: it ends every shell and agent, and asks first
-while something is running. `x8ai --stop` does the same from outside. x8ai also
-ends by itself when nothing is open, and when you log out.
+while something is running. `alike --stop` does the same from outside. alike
+also ends by itself when nothing is open, and when you log out.
 
 ### 10. Let an agent start agents (optional)
 
@@ -284,7 +284,7 @@ for example, "split this into three parts and give each to an agent".
 
 - Each worker is an ordinary session, in a worktree of its own on its own
   branch, started exactly as **Enter** on its row would start it. It has to be
-  allowed in the folder already (launch it once yourself); x8ai asks nothing
+  allowed in the folder already (launch it once yourself); alike asks nothing
   while the agent works, and refuses what isn't allowed.
 - Workers open to the right of the agent, one below the other, and your keys
   stay where they are. Once no room is left there, or from the first with
@@ -294,7 +294,7 @@ for example, "split this into three parts and give each to an agent".
 - In the Agents panel the workers are listed under the agent, by number as
   their panes are titled (`1 · Claude Code · parser  running`). **Enter** on
   one shows its pane.
-- Six workers run at a time at most, and an agent starts twenty while x8ai
+- Six workers run at a time at most, and an agent starts twenty while alike
   runs. Past that the agent is told no, and why.
 - The agent can wait for its workers, read their screens, see what they
   changed and stop them. It can't type into them or remove them.
@@ -316,8 +316,8 @@ for example, "split this into three parts and give each to an agent".
 | `/get [agent]` | Give that agent's session context from the space's other sessions. |
 | `/give [agent]` | Give another agent's session context from that one. |
 | `/name <your name>` | How the Welcome greets you. |
-| `/detach` | Leave x8ai running in the background. |
-| `/quit` | Quit x8ai, ending its shells and agents. So does Ctrl-c on an empty line. |
+| `/detach` | Leave alike running in the background. |
+| `/quit` | Quit alike, ending its shells and agents. So does Ctrl-c on an empty line. |
 | Esc | Back to the space that is open. |
 
 **In a space, after Ctrl-g**
@@ -338,7 +338,7 @@ for example, "split this into three parts and give each to an agent".
 | `e` | Add-ons. |
 | `s` | Scroll back through the output (↑↓, PgUp PgDn, `g` `G`; Esc to go back). |
 | `h` | The Welcome screen. The space keeps running. |
-| `d` | Detach: x8ai keeps running in the background. |
+| `d` | Detach: alike keeps running in the background. |
 | `q` | Quit, ending every shell and agent. If something is still running, you're asked first. |
 | `?` | Every key. |
 | Ctrl-g | Sends Ctrl-g to the program. |
@@ -363,7 +363,7 @@ the panes)
 
 - **Nothing runs without you.** Agents and MCP servers start only in folders you
   trusted, after you approve exactly what will run. A repository can't trust or
-  approve anything for itself, and a program in a pane can't answer x8ai's
+  approve anything for itself, and a program in a pane can't answer alike's
   questions.
 - **Your keys stay in the Keychain.** API keys and MCP secrets are never shown,
   and never written to files, logs or your projects. An agent gets a key only
@@ -371,59 +371,59 @@ the panes)
 - **MCP servers get only what you list.** Apart from basics such as `PATH`, they
   receive only the variables you listed: never your provider keys or other
   secrets from your shell.
-- **No surprise network traffic.** x8ai itself makes no network connections. It
+- **No surprise network traffic.** alike itself makes no network connections. It
   looks for Ollama on your own Mac only when you ask, and add-ons download only
   through Homebrew, after you agree. Agents talk to their providers themselves.
-- **Only you reach the background x8ai.** It listens on a socket in a folder
+- **Only you reach the background alike.** It listens on a socket in a folder
   only your account can open, answers only your own processes, and opens no
   network port.
-- **Your agent settings stay yours.** x8ai never edits `~/.claude`, OpenCode's
+- **Your agent settings stay yours.** alike never edits `~/.claude`, OpenCode's
   or Codex's global configuration. It gives agents their settings per session
   only.
 - **Agents run as you.** Like any program you start in a terminal, an agent can
-  read your files and reach the network. x8ai doesn't sandbox agents, so trust
+  read your files and reach the network. alike doesn't sandbox agents, so trust
   folders and approve agents deliberately.
 
-Closing a pane, or quitting x8ai, while a program or an agent is running asks
+Closing a pane, or quitting alike, while a program or an agent is running asks
 you first.
 
 ## Where your data lives
 
 | What | Where |
 | --- | --- |
-| Recent and trusted folders, approvals, providers, MCP servers, skills, spaces and their add-ons (no secrets) | `~/Library/Application Support/com.x8ai.workspace/` |
-| Each space's shell setup for its add-ons, rewritten for every new shell, and the stand-ins of programs turned off in it | `~/Library/Application Support/com.x8ai.workspace/spaces/<id>/zsh/` and `…/spaces/<id>/off/` |
-| LazyVim, when added | `~/.config/x8ai-lazyvim/`, or `$XDG_CONFIG_HOME/x8ai-lazyvim/` if you set it (your `nvim` configuration is untouched) |
-| API keys and MCP secrets | macOS Keychain, under `com.x8ai.workspace.providers` and `com.x8ai.workspace.mcp` |
-| Agent worktrees | `~/.x8ai/worktrees/` |
-| The background x8ai: its socket, lock, process id and log (yours alone) | `~/.x8ai/server/` |
-| MCP sockets of running agent sessions | `~/.x8ai/mcp-<process id>/` |
+| Recent and trusted folders, approvals, providers, MCP servers, skills, spaces and their add-ons (no secrets) | `~/Library/Application Support/com.alike.workspace/` |
+| Each space's shell setup for its add-ons, rewritten for every new shell, and the stand-ins of programs turned off in it | `~/Library/Application Support/com.alike.workspace/spaces/<id>/zsh/` and `…/spaces/<id>/off/` |
+| LazyVim, when added | `~/.config/alike-lazyvim/`, or `$XDG_CONFIG_HOME/alike-lazyvim/` if you set it (your `nvim` configuration is untouched) |
+| API keys and MCP secrets | macOS Keychain, under `com.alike.workspace.providers` and `com.alike.workspace.mcp` |
+| Agent worktrees | `~/.alike/worktrees/` |
+| The background alike: its socket, lock, process id and log (yours alone) | `~/.alike/server/` |
+| MCP sockets of running agent sessions | `~/.alike/mcp-<process id>/` |
 
-To start over: run `x8ai --stop`, delete
-`~/Library/Application Support/com.x8ai.workspace/` and `~/.x8ai/`, and remove
-the Keychain items in Keychain Access. Deleting `~/.x8ai/` also deletes agents'
+To start over: run `alike --stop`, delete
+`~/Library/Application Support/com.alike.workspace/` and `~/.alike/`, and remove
+the Keychain items in Keychain Access. Deleting `~/.alike/` also deletes agents'
 worktrees; merge any work you want to keep first.
 
 ## Troubleshooting
 
 - **An agent shows "not installed".** Check that its command works in a new
-  terminal window. x8ai gives agents the environment of the terminal it was
-  started from; if you changed your `PATH`, run `x8ai --stop` and start `x8ai`
+  terminal window. alike gives agents the environment of the terminal it was
+  started from; if you changed your `PATH`, run `alike --stop` and start `alike`
   again from a new terminal.
 - **I can't choose a model for my agent.** Save a key for a provider that agent
   supports (see the table above), or add a model id in Models.
 - **An MCP server isn't ready.** Save its secrets in MCP (**s**), and check that
   its command is installed.
 - **An add-on won't install.** It needs Homebrew (brew.sh).
-- **macOS asks whether x8ai may use a key in your Keychain.** Choose Always
+- **macOS asks whether alike may use a key in your Keychain.** Choose Always
   Allow. It may ask again after an update.
 - **"Make the window wider to show the sidebar."** Panels need a terminal at
   least 60 columns wide.
-- **"x8ai … is installed; this is …, started before."** You updated x8ai while
-  it was running. Quit it (Ctrl-g q) or run `x8ai --stop`, then run `x8ai`.
-- **"The background x8ai stopped unexpectedly."** What it said is in
-  `~/.x8ai/server/log`. Please open an issue with it.
-- **"This terminal is inside x8ai already."** You ran `x8ai` in one of its own
+- **"alike … is installed; this is …, started before."** You updated alike while
+  it was running. Quit it (Ctrl-g q) or run `alike --stop`, then run `alike`.
+- **"The background alike stopped unexpectedly."** What it said is in
+  `~/.alike/server/log`. Please open an issue with it.
+- **"This terminal is inside alike already."** You ran `alike` in one of its own
   shells. Press Ctrl-g h for its Welcome screen instead.
 
 ---
@@ -431,28 +431,28 @@ worktrees; merge any work you want to keep first.
 ## For contributors
 
 ```sh
-cargo run -p x8ai         # run x8ai from source, in this terminal
+cargo run -p alike        # run alike from source, in this terminal
 make dev                  # the same
-cargo test -p x8ai        # its tests, including end-to-end tests on a PTY
+cargo test -p alike       # its tests, including end-to-end tests on a PTY
 pnpm check                # everything CI checks: types, tests, formatting, lints
 ```
 
-`cargo run -p x8ai` starts a background x8ai from your build. Run
-`cargo run -p x8ai -- --stop` before switching back to the installed one.
+`cargo run -p alike` starts a background alike from your build. Run
+`cargo run -p alike -- --stop` before switching back to the installed one.
 
-To release `x8ai`, bump the version in `crates/tui/Cargo.toml` and push a tag
-`v<version>`. CI builds a universal binary (`scripts/release/build-x8ai.sh`),
+To release `alike`, bump the version in `crates/tui/Cargo.toml` and push a tag
+`v<version>`. CI builds a universal binary (`scripts/release/build-alike.sh`),
 publishes it as a GitHub release, and updates the formula in
 `aashirvad08/homebrew-tap` when the `HOMEBREW_TAP_TOKEN` secret is set
 (`.github/workflows/release.yml`).
 
 ```
-crates/tui/  x8ai: the Welcome screen, spaces, panes and panels, the background
+crates/tui/  alike: the Welcome screen, spaces, panes and panels, the background
              process and the terminal that attaches to it
 crates/      the Rust core: terminals, workspace files, agents, Git, Keychain,
              providers, MCP, skills, the catalog and add-ons
 src-tauri/   a desktop app on the same core (Tauri), built from source with
-src/         `pnpm install && pnpm tauri build`; it shares x8ai's data
+src/         `pnpm install && pnpm tauri build`; it shares alike's data
 docs/        design documents and decision records
 ```
 
@@ -460,7 +460,7 @@ To learn how it works, read [Architecture](docs/architecture.md),
 [Security](docs/security.md), [Agents](docs/agent-runtime.md),
 [Agent sessions and worktrees](docs/multi-agent.md), [Models](docs/models.md),
 [MCP servers](docs/mcp.md), [Catalog and skills](docs/catalog.md) and the
-[decision records](docs/decisions/) (x8ai's start at
+[decision records](docs/decisions/) (alike's start at
 [0020](docs/decisions/0020-terminal-version.md)).
 
 **Ground rules**
@@ -469,7 +469,7 @@ To learn how it works, read [Architecture](docs/architecture.md),
 2. Prefer simple designs, and justify every new dependency.
 3. Keep commits small and buildable, and never hide errors.
 4. No mock implementations posing as real features.
-5. Never hard-code credentials, and never tie x8ai to one agent, provider or
+5. Never hard-code credentials, and never tie alike to one agent, provider or
    MCP server.
-6. Changes to who can start programs, or reach x8ai's socket, are security
+6. Changes to who can start programs, or reach alike's socket, are security
    changes. Review them as such.

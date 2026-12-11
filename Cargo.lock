@@ -43,6 +43,193 @@ dependencies = [
 ]
 
 [[package]]
+name = "alike"
+version = "0.7.1"
+dependencies = [
+ "alacritty_terminal",
+ "alike-addons",
+ "alike-agents",
+ "alike-catalog",
+ "alike-core",
+ "alike-git",
+ "alike-mcp",
+ "alike-providers",
+ "alike-pty",
+ "alike-secrets",
+ "alike-skills",
+ "alike-workspace",
+ "crossterm",
+ "nix",
+ "ratatui",
+ "serde",
+ "serde_json",
+ "signal-hook 0.3.18",
+ "tempfile",
+ "unicode-width",
+]
+
+[[package]]
+name = "alike-addons"
+version = "0.1.0"
+dependencies = [
+ "alike-core",
+ "tempfile",
+]
+
+[[package]]
+name = "alike-agents"
+version = "0.1.0"
+dependencies = [
+ "alike-core",
+ "alike-git",
+ "alike-providers",
+ "alike-pty",
+ "alike-secrets",
+ "alike-workspace",
+ "nix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "alike-catalog"
+version = "0.1.0"
+dependencies = [
+ "alike-agents",
+ "alike-core",
+ "alike-mcp",
+ "alike-providers",
+ "alike-skills",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "alike-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "ts-rs",
+ "url",
+]
+
+[[package]]
+name = "alike-desktop"
+version = "0.1.0"
+dependencies = [
+ "alike-addons",
+ "alike-agents",
+ "alike-catalog",
+ "alike-core",
+ "alike-git",
+ "alike-mcp",
+ "alike-providers",
+ "alike-pty",
+ "alike-secrets",
+ "alike-skills",
+ "alike-workspace",
+ "nix",
+ "objc2",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+]
+
+[[package]]
+name = "alike-git"
+version = "0.1.0"
+dependencies = [
+ "nix",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "alike-mcp"
+version = "0.1.0"
+dependencies = [
+ "alike-agents",
+ "alike-core",
+ "alike-providers",
+ "alike-pty",
+ "alike-secrets",
+ "alike-workspace",
+ "nix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "alike-providers"
+version = "0.1.0"
+dependencies = [
+ "alike-core",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "alike-pty"
+version = "0.1.0"
+dependencies = [
+ "alike-core",
+ "filedescriptor",
+ "nix",
+ "portable-pty",
+ "sys-locale",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "alike-secrets"
+version = "0.1.0"
+dependencies = [
+ "security-framework",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "alike-skills"
+version = "0.1.0"
+dependencies = [
+ "alike-core",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "alike-workspace"
+version = "0.1.0"
+dependencies = [
+ "alike-core",
+ "cap-std",
+ "grep-matcher",
+ "grep-regex",
+ "grep-searcher",
+ "ignore",
+ "notify",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "trash",
+]
+
+[[package]]
 name = "alloc-no-stdlib"
 version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5495,193 +5682,6 @@ dependencies = [
  "libc",
  "once_cell",
  "pkg-config",
-]
-
-[[package]]
-name = "x8ai"
-version = "0.7.1"
-dependencies = [
- "alacritty_terminal",
- "crossterm",
- "nix",
- "ratatui",
- "serde",
- "serde_json",
- "signal-hook 0.3.18",
- "tempfile",
- "unicode-width",
- "x8ai-addons",
- "x8ai-agents",
- "x8ai-catalog",
- "x8ai-core",
- "x8ai-git",
- "x8ai-mcp",
- "x8ai-providers",
- "x8ai-pty",
- "x8ai-secrets",
- "x8ai-skills",
- "x8ai-workspace",
-]
-
-[[package]]
-name = "x8ai-addons"
-version = "0.1.0"
-dependencies = [
- "tempfile",
- "x8ai-core",
-]
-
-[[package]]
-name = "x8ai-agents"
-version = "0.1.0"
-dependencies = [
- "nix",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "x8ai-core",
- "x8ai-git",
- "x8ai-providers",
- "x8ai-pty",
- "x8ai-secrets",
- "x8ai-workspace",
-]
-
-[[package]]
-name = "x8ai-catalog"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "x8ai-agents",
- "x8ai-core",
- "x8ai-mcp",
- "x8ai-providers",
- "x8ai-skills",
-]
-
-[[package]]
-name = "x8ai-core"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "ts-rs",
- "url",
-]
-
-[[package]]
-name = "x8ai-desktop"
-version = "0.1.0"
-dependencies = [
- "nix",
- "objc2",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "x8ai-addons",
- "x8ai-agents",
- "x8ai-catalog",
- "x8ai-core",
- "x8ai-git",
- "x8ai-mcp",
- "x8ai-providers",
- "x8ai-pty",
- "x8ai-secrets",
- "x8ai-skills",
- "x8ai-workspace",
-]
-
-[[package]]
-name = "x8ai-git"
-version = "0.1.0"
-dependencies = [
- "nix",
- "tempfile",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "x8ai-mcp"
-version = "0.1.0"
-dependencies = [
- "nix",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "x8ai-agents",
- "x8ai-core",
- "x8ai-providers",
- "x8ai-pty",
- "x8ai-secrets",
- "x8ai-workspace",
-]
-
-[[package]]
-name = "x8ai-providers"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "x8ai-core",
-]
-
-[[package]]
-name = "x8ai-pty"
-version = "0.1.0"
-dependencies = [
- "filedescriptor",
- "nix",
- "portable-pty",
- "sys-locale",
- "tempfile",
- "thiserror 2.0.21",
- "x8ai-core",
-]
-
-[[package]]
-name = "x8ai-secrets"
-version = "0.1.0"
-dependencies = [
- "security-framework",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "x8ai-skills"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "x8ai-core",
-]
-
-[[package]]
-name = "x8ai-workspace"
-version = "0.1.0"
-dependencies = [
- "cap-std",
- "grep-matcher",
- "grep-regex",
- "grep-searcher",
- "ignore",
- "notify",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "trash",
- "x8ai-core",
 ]
 
 [[package]]

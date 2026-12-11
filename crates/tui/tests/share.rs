@@ -1,8 +1,8 @@
-//! `x8ai` end to end, ADR 0027: `/share` gives another space this one's launch
+//! `alike` end to end, ADR 0027: `/share` gives another space this one's launch
 //! choices, and copies of its folder's MCP servers, with their saved secrets,
 //! and of its folder's skills, after saying exactly what; never its trust.
 //!
-//! Secrets go to a file (`X8AI_TEST_SECRETS`, debug builds only), never the
+//! Secrets go to a file (`ALIKE_TEST_SECRETS`, debug builds only), never the
 //! user's Keychain.
 
 mod common;
@@ -11,7 +11,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use common::{CTRL_G, X8ai};
+use common::{Alike, CTRL_G};
 
 const LEFT: &str = "\x1b[D";
 const RIGHT: &str = "\x1b[C";
@@ -34,7 +34,7 @@ fn a_space_gets_another_ones_launch_choices_servers_and_skills_never_its_trust()
     script(&bin.join("claude"), "#!/bin/sh\nsleep 60\n");
     script(&bin.join("echo-mcp"), "#!/bin/sh\ncat\n");
     let secrets = home.join("secrets.json");
-    let mut x8ai = X8ai::start_with(
+    let mut alike = Alike::start_with(
         &home,
         &["other"],
         &[
@@ -42,65 +42,65 @@ fn a_space_gets_another_ones_launch_choices_servers_and_skills_never_its_trust()
                 "PATH",
                 format!("{}:/usr/bin:/bin:/usr/sbin:/sbin", bin.display()),
             ),
-            ("X8AI_TEST_SECRETS", secrets.display().to_string()),
+            ("ALIKE_TEST_SECRETS", secrets.display().to_string()),
         ],
     );
     // "other" is a space now, with an id; then to proj.
-    x8ai.wait_for_space("other  Untrusted");
-    x8ai.keys(&format!("{CTRL_G}h"));
-    x8ai.wait_for("esc  back to other");
-    x8ai.keys("/cd proj\r");
-    x8ai.wait_for_space("proj  Untrusted");
+    alike.wait_for_space("other  Untrusted");
+    alike.keys(&format!("{CTRL_G}h"));
+    alike.wait_for("esc  back to other");
+    alike.keys("/cd proj\r");
+    alike.wait_for_space("proj  Untrusted");
 
     // proj's own MCP server, with a secret, and its own skill.
-    x8ai.keys(&format!("{CTRL_G}u"));
-    x8ai.wait_for("None yet: n adds one.");
-    x8ai.keys("n");
-    x8ai.wait_until("the server form", |s| {
+    alike.keys(&format!("{CTRL_G}u"));
+    alike.wait_for("None yet: n adds one.");
+    alike.keys("n");
+    alike.wait_until("the server form", |s| {
         s.contains("A new MCP server") && s.contains("enter save")
     });
-    x8ai.keys("Echo\t\techo-mcp\t\tTOKEN\t");
-    x8ai.keys(LEFT);
-    x8ai.wait_for("this folder");
-    x8ai.keys("\r");
-    x8ai.wait_for("Echo is saved. s saves its secret(s): TOKEN.");
-    x8ai.keys("s");
-    x8ai.wait_until("the secret form", |s| {
+    alike.keys("Echo\t\techo-mcp\t\tTOKEN\t");
+    alike.keys(LEFT);
+    alike.wait_for("this folder");
+    alike.keys("\r");
+    alike.wait_for("Echo is saved. s saves its secret(s): TOKEN.");
+    alike.keys("s");
+    alike.wait_until("the secret form", |s| {
         s.contains("Echo: TOKEN") && s.contains("enter save")
     });
-    x8ai.keys("tok-123\r");
-    x8ai.wait_for("TOKEN is saved in your Keychain.");
-    x8ai.keys(&format!("{CTRL_G}k"));
-    x8ai.wait_for(" CATALOG");
-    x8ai.keys("n");
-    x8ai.wait_until("the skill form", |s| {
+    alike.keys("tok-123\r");
+    alike.wait_for("TOKEN is saved in your Keychain.");
+    alike.keys(&format!("{CTRL_G}k"));
+    alike.wait_for(" CATALOG");
+    alike.keys("n");
+    alike.wait_until("the skill form", |s| {
         s.contains("A new skill") && s.contains("enter save")
     });
-    x8ai.keys("Zebra rule\tWrite a failing test first.\t");
-    x8ai.keys(RIGHT);
-    x8ai.wait_for("this folder");
-    x8ai.keys("\r");
-    x8ai.wait_for("The skill Zebra rule is saved.");
+    alike.keys("Zebra rule\tWrite a failing test first.\t");
+    alike.keys(RIGHT);
+    alike.wait_for("this folder");
+    alike.keys("\r");
+    alike.wait_for("The skill Zebra rule is saved.");
 
     // A launch choice: Claude Code's next session starts workers.
-    x8ai.keys(&format!("{CTRL_G}a"));
-    x8ai.wait_for("NEW SESSION");
-    x8ai.keys("gw");
-    x8ai.wait_for("→ workers");
+    alike.keys(&format!("{CTRL_G}a"));
+    alike.wait_for("NEW SESSION");
+    alike.keys("gw");
+    alike.wait_for("→ workers");
 
     // /share other: everything ticked, then exactly what goes.
-    x8ai.keys(&format!("{CTRL_G}h"));
-    x8ai.wait_for("esc  back to proj");
-    x8ai.keys("/share other\r");
+    alike.keys(&format!("{CTRL_G}h"));
+    alike.wait_for("esc  back to proj");
+    alike.keys("/share other\r");
     // The whole list, not just its title: the screen is drawn a part at a time.
-    let screen = x8ai.wait_until("what goes", |s| {
+    let screen = alike.wait_until("what goes", |s| {
         s.contains("What goes to “other”?") && s.contains("Skill Zebra rule")
     });
     assert!(screen.contains("Launch choices"), "{screen}");
     assert!(screen.contains("MCP server Echo"), "{screen}");
     assert!(screen.contains("Skill Zebra rule"), "{screen}");
-    x8ai.keys("\r");
-    let screen = x8ai.wait_until("the question", |s| {
+    alike.keys("\r");
+    let screen = alike.wait_until("the question", |s| {
         s.contains("Give “other” these?") && s.contains("y give")
     });
     assert!(
@@ -116,11 +116,11 @@ fn a_space_gets_another_ones_launch_choices_servers_and_skills_never_its_trust()
         !screen.contains("tok-123"),
         "a secret is never shown: {screen}"
     );
-    x8ai.keys("y");
-    x8ai.wait_for("now has");
+    alike.keys("y");
+    alike.wait_for("now has");
 
     // Copies of its own, the secret with it.
-    let data = home.join(".x8ai-data");
+    let data = home.join(".alike-data");
     let servers = fs::read_to_string(data.join("mcp-servers.json")).unwrap();
     assert!(servers.contains("\"echo-2\""), "{servers}");
     assert!(
@@ -133,16 +133,16 @@ fn a_space_gets_another_ones_launch_choices_servers_and_skills_never_its_trust()
     assert!(skills.contains("zebra-rule-2"), "{skills}");
 
     // In other: the launch choice, and still not trusted.
-    x8ai.keys("\x1b");
-    x8ai.wait_for_space("proj");
-    x8ai.keys(&format!("{CTRL_G}h"));
-    x8ai.wait_for("esc  back to proj");
-    x8ai.keys("/cd other\r");
-    x8ai.wait_for_space("other  Untrusted");
-    x8ai.keys(&format!("{CTRL_G}a"));
-    x8ai.wait_for("→ workers");
+    alike.keys("\x1b");
+    alike.wait_for_space("proj");
+    alike.keys(&format!("{CTRL_G}h"));
+    alike.wait_for("esc  back to proj");
+    alike.keys("/cd other\r");
+    alike.wait_for_space("other  Untrusted");
+    alike.keys(&format!("{CTRL_G}a"));
+    alike.wait_for("→ workers");
 
     // Nothing runs, so it quits without asking.
-    x8ai.keys(&format!("{CTRL_G}q"));
-    assert_eq!(x8ai.wait_for_exit().code, 0);
+    alike.keys(&format!("{CTRL_G}q"));
+    assert_eq!(alike.wait_for_exit().code, 0);
 }

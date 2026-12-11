@@ -1,4 +1,4 @@
-//! A space's terminals with its add-ons, the same in the app and in `x8ai`:
+//! A space's terminals with its add-ons, the same in the app and in `alike`:
 //! which added add-ons are on, the variables a terminal starts with, the zsh
 //! files written for them in the space's own folder, and stand-ins for the
 //! programs turned off in it (ADR 0019).
@@ -7,7 +7,7 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use x8ai_core::addon::AddonReach;
+use alike_core::addon::AddonReach;
 
 use crate::mac::{Mac, quote};
 use crate::registry::{ADDONS, Addon, Need};
@@ -85,11 +85,11 @@ pub fn off_programs(
                 return None;
             };
             let message = format!(
-                "{program}: {} is off in {}. x8ai's Add-ons turn it back on.",
+                "{program}: {} is off in {}. alike's Add-ons turn it back on.",
                 addon.name, space.title
             );
             let text = format!(
-                "#!/bin/sh\n# Written by x8ai Workspace: {} is off in this space.\nprintf '%s\\n' {} >&2\nexit 127\n",
+                "#!/bin/sh\n# Written by alike: {} is off in this space.\nprintf '%s\\n' {} >&2\nexit 127\n",
                 addon.name,
                 quote(&message)
             );
@@ -129,7 +129,7 @@ pub fn terminal_env(
     zsh: bool,
     data_dir: &Path,
 ) -> (Vec<(String, String)>, Option<String>) {
-    let mut env = vec![("X8AI_SPACE".to_owned(), space.id.to_owned())];
+    let mut env = vec![("ALIKE_SPACE".to_owned(), space.id.to_owned())];
     if space.addons.is_empty() && space.off.is_empty() {
         return (env, None);
     }
@@ -164,7 +164,7 @@ pub fn terminal_env(
             setup
                 .env
                 .into_iter()
-                .filter(|(name, _)| name != "ZDOTDIR" && name != "X8AI_USER_ZDOTDIR"),
+                .filter(|(name, _)| name != "ZDOTDIR" && name != "ALIKE_USER_ZDOTDIR"),
         );
         let problem = format!(
             "This terminal's shell add-ons are off: {} could not be written ({error})",
@@ -243,7 +243,7 @@ mod tests {
         assert_eq!(output.status.code(), Some(127));
         assert_eq!(
             String::from_utf8_lossy(&output.stderr),
-            "nvim: Neovim is off in Bob's app (ws-abcdef). x8ai's Add-ons turn it back on.\n"
+            "nvim: Neovim is off in Bob's app (ws-abcdef). alike's Add-ons turn it back on.\n"
         );
 
         // On again: the stand-in and its folder are gone.

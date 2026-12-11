@@ -1,7 +1,7 @@
 //! The providers the app knows about. Adding one that fits the existing APIs is
 //! adding an entry to `builtin.json`.
 
-use x8ai_core::model::ModelProviderDefinition;
+use alike_core::model::ModelProviderDefinition;
 
 /// Built-in provider definitions, in the order they are shown.
 pub fn builtin() -> Vec<ModelProviderDefinition> {
@@ -12,7 +12,7 @@ pub fn builtin() -> Vec<ModelProviderDefinition> {
 mod tests {
     use std::collections::BTreeSet;
 
-    use x8ai_core::model::{ProviderApi, ProviderAuth, ProviderKind};
+    use alike_core::model::{ProviderApi, ProviderAuth, ProviderKind};
 
     use super::*;
 

@@ -27,7 +27,7 @@ export interface HomeMessage {
   readonly tone: "info" | "error";
 }
 
-const NAME_KEY = "x8ai.name";
+const NAME_KEY = "alike.name";
 /** Longest name the welcome greets. */
 export const MAX_NAME_LENGTH = 40;
 

@@ -14,9 +14,9 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use alike_core::workspace::RecentWorkspace;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use x8ai_core::workspace::RecentWorkspace;
 
 use crate::Error;
 
@@ -158,8 +158,8 @@ impl RecentWorkspaces {
         (Self { file, entries }, warning)
     }
 
-    /// Reads the file again: another x8ai may have changed it. Keeps what is
-    /// held when it cannot be read; returns the warning.
+    /// Reads the file again: another instance of alike may have changed it.
+    /// Keeps what is held when it cannot be read; returns the warning.
     pub fn reload(&mut self) -> Option<String> {
         let (read, warning) = Self::load(self.file.path.clone());
         if read.file.unreadable.is_none() {
@@ -222,8 +222,8 @@ impl TrustStore {
         (Self { file, entries }, warning)
     }
 
-    /// Reads the file again: another x8ai may have changed it. Keeps what is
-    /// held when it cannot be read; returns the warning.
+    /// Reads the file again: another instance of alike may have changed it.
+    /// Keeps what is held when it cannot be read; returns the warning.
     pub fn reload(&mut self) -> Option<String> {
         let (read, warning) = Self::load(self.file.path.clone());
         if read.file.unreadable.is_none() {

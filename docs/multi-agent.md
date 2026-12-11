@@ -50,7 +50,7 @@ branch name or a revision.
 
 ```
 user's project (primary workspace)            app-controlled worktree root
-~/code/project/                               ~/.x8ai/worktrees/
+~/code/project/                               ~/.alike/worktrees/
   .git/                                         project-3b93f05788ee/
     worktrees/                                    claude-code-20260929-061527-35d38f/    ← a worktree
       claude-code-20260929-061527-35d38f/  ←─┐    claude-code-20260929-061527-35d38f.json
@@ -58,9 +58,9 @@ user's project (primary workspace)            app-controlled worktree root
   src/ …                                       └── Git's bookkeeping for each worktree
 ```
 
-- **Where:** `~/.x8ai/worktrees/<repository folder>-<hash>/<agent>-<token>`. The
-  hash (FNV-1a of the repository's Git directory) tells apart repositories with
-  the same folder name. Git's own records for each worktree stay in the
+- **Where:** `~/.alike/worktrees/<repository folder>-<hash>/<agent>-<token>`.
+  The hash (FNV-1a of the repository's Git directory) tells apart repositories
+  with the same folder name. Git's own records for each worktree stay in the
   repository's `.git/worktrees/`, as for any worktree. The path has no spaces
   (tools break on them) and is not inside `.git` (some agents, such as Codex, make
   `.git` read-only in their sandbox, and the primary workspace's watcher would
@@ -139,7 +139,7 @@ stays as it is.
 
 Nothing the agent committed is ever deleted by the app.
 
-**One agent per worktree, whichever process runs it.** The app and `x8ai` find
+**One agent per worktree, whichever process runs it.** The app and `alike` find
 each other's worktrees, so a running agent's worktree is locked
 (`<worktree>.lock`, `flock`). The other one refuses to run an agent in it, or to
 remove it, until the agent ends.
@@ -191,7 +191,7 @@ trailing newline. Pure functions in `src/agents/context.ts` compose and clean
 it; the terminal's text is read through `TerminalReader`
 (`src/terminal/terminals.ts`), so only `src/terminal/` touches the emulator.
 
-**In `x8ai`** (ADR 0027) the text is the same, word for word
+**In `alike`** (ADR 0027) the text is the same, word for word
 (`crates/tui/src/context.rs`, tested against the app's output). It is composed
 in boxes: `x` on a session in the Agents panel gives it context from the
 space's other sessions (all ticked), `X` gives its context to a running session
@@ -205,16 +205,16 @@ Enter), and a receiver that is not running is not started for it.
 
 ## Workers: an agent starts agents (ADR 0026)
 
-In `x8ai`, an agent launched with `w` in the Agents panel can start other
+In `alike`, an agent launched with `w` in the Agents panel can start other
 agents, its workers, each in a pane beside it that the user watches. It does
-so through `x8ai`'s own MCP server (docs/mcp.md). Built in roadmap step T7.
+so through `alike`'s own MCP server (docs/mcp.md). Built in roadmap step T7.
 
 - **A worker is an ordinary session**, made exactly as Enter on its agent's row
   would make it: that row's model, MCP servers and skills, in a worktree of its
   own on a new branch from the commit the user has checked out. It is listed in
   the Agents panel under its orchestrator, by number (ADR 0028), reviewed with
   `c` and removed only by the user. It never
-  gets `x8ai`'s own server, so workers do not start workers.
+  gets `alike`'s own server, so workers do not start workers.
 - **Only what is allowed already:** a trusted Git repository, an agent that is
   installed and allowed in the folder with its launch choices, and its MCP
   servers allowed too. Anything else is refused with the reason, and no
@@ -234,7 +234,7 @@ so through `x8ai`'s own MCP server (docs/mcp.md). Built in roadmap step T7.
   `w` pressed twice, the first goes to that tab at once and the orchestrator
   keeps its whole width (ADR 0028). The keys stay where they are.
 - **Limits:** 6 workers running at a time per orchestrator, 20 started while
-  `x8ai` runs.
+  `alike` runs.
 - **Watching them:** `list_agents` and `wait_for_agents` give each worker's
   state. A running worker is `working` while its screen changes and `waiting`
   once it has been still for 10 s: it finished, or it is asking the user

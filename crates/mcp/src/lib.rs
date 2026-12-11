@@ -5,10 +5,10 @@
 //! what exactly each would run (`session`), the environment a server gets
 //! (`environment`), and, for stdio servers, the processes themselves, which
 //! belong to the agent session they were started for (`runtime`, `bridge`). The
-//! agent stays the MCP client: its adapter (`x8ai-agents`) tells it where each
+//! agent stays the MCP client: its adapter (`alike-agents`) tells it where each
 //! server is, for that session only. The app never contacts an HTTP server,
 //! and never installs or downloads anything. It speaks MCP itself only as
-//! `x8ai`'s own server (`builtin`, ADR 0026), which starts no program. No Tauri
+//! `alike`'s own server (`builtin`, ADR 0026), which starts no program. No Tauri
 //! dependency.
 
 #![forbid(unsafe_code)]

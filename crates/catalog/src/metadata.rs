@@ -2,8 +2,8 @@
 
 use std::collections::BTreeSet;
 
+use alike_core::catalog::CatalogSource;
 use serde::Deserialize;
-use x8ai_core::catalog::CatalogSource;
 
 /// Presentation for one item, matched to it by id.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

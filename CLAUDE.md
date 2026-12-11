@@ -1,4 +1,4 @@
-# Working on x8ai Workspace
+# Working on alike
 
 Notes for Claude Code. The README's "For contributors" section has the commands
 and ground rules, and `docs/decisions/` has the reasoning. This file holds what
@@ -17,21 +17,24 @@ they don't say. The repo is public, so keep secrets and personal details out.
 
 ## Where things stand
 
-- The five-step plan to ship x8ai as a terminal program through Homebrew is done
-  (ADRs 0020 to 0024). v0.6.0 gave it the desktop app's look (ADR 0025).
+- The five-step plan to ship alike as a terminal program through Homebrew is
+  done (ADRs 0020 to 0024). v0.6.0 gave it the desktop app's look (ADR 0025).
 - v0.7.1 added an orchestrator, where an agent starts agents in panes (ADR 0026),
   and context between agents and settings between spaces (ADR 0027).
-- The Tauri desktop app still works and shares x8ai's data. It may be removed
+- It was called x8ai up to 0.7.1, and is renamed alike from 0.8.0 (ADR 0029):
+  the command, crates, data paths, formula and repository, now
+  `github.com/aashirvad08/alike`. Records up to 0028 still say x8ai.
+- The Tauri desktop app still works and shares alike's data. It may be removed
   later; that is undecided. The README is written for the terminal version.
 
 ## Releasing
 
-1. Bump `version` in `crates/tui/Cargo.toml` (x8ai has its own version, not the
-   workspace's), and run `cargo build -p x8ai` to update `Cargo.lock`.
+1. Bump `version` in `crates/tui/Cargo.toml` (alike has its own version, not the
+   workspace's), and run `cargo build -p alike` to update `Cargo.lock`.
 2. Open a pull request for it. Once it is merged, wait for CI on `main` to pass
    before tagging, because a release can't be cleanly taken back. CI takes 15
    to 20 minutes.
-3. Make an annotated tag, `git tag -a v<version> -m "x8ai <version>: <summary>"`,
+3. Make an annotated tag, `git tag -a v<version> -m "alike <version>: <summary>"`,
    and push only that tag. The release workflow fails if it doesn't match the
    crate's version.
 4. Check whether the workflow's "Update the tap" step ran. It was skipped through
@@ -39,31 +42,31 @@ they don't say. The repo is public, so keep secrets and personal details out.
    Homebrew by hand:
    - Take the checksum from the release's `.sha256` file.
    - Run `scripts/release/homebrew-formula.sh <version> <sha256> aashirvad08` and
-     write the output to `Formula/x8ai.rb` in
+     write the output to `Formula/alike.rb` in
      `github.com/aashirvad08/homebrew-tap`.
    - The diff should be three lines: `url`, `version` and `sha256`. Commit it as
-     `x8ai <version>` and push.
-5. Check it with `brew fetch --formula aashirvad08/tap/x8ai`, which downloads the
+     `alike <version>` and push.
+5. Check it with `brew fetch --formula aashirvad08/tap/alike`, which downloads the
    package and verifies its checksum without installing it.
 
-## Testing x8ai
+## Testing alike
 
 Prefer the Rust PTY harness in `crates/tui/tests/common`, which reads the screen
 through a terminal emulator:
 
-- `X8ai` stops the test's background server on drop; `hang_up()` closes the
+- `Alike` stops the test's background server on drop; `hang_up()` closes the
   terminal but keeps the server.
 - Wait for a space with `wait_for_space`, because the Welcome's status bar names
   the space too.
-- The debug-only `X8AI_TEST_SECRETS` and `X8AI_TEST_MCP_SOCKETS` keep tests away
-  from the Keychain.
+- The debug-only `ALIKE_TEST_SECRETS` and `ALIKE_TEST_MCP_SOCKETS` keep tests
+  away from the Keychain.
 
 ### Running the real program by hand
 
-Set `HOME` and `X8AI_DATA_DIR` to a `mktemp -d` folder so the real data stays
+Set `HOME` and `ALIKE_DATA_DIR` to a `mktemp -d` folder so the real data stays
 untouched, keeping the real `CARGO_HOME` and `RUSTUP_HOME` if going through cargo.
 The server's socket path has to fit macOS's 104-byte limit, so avoid long
-temporary paths. Afterwards, check that no `x8ai --server` is left running.
+temporary paths. Afterwards, check that no `alike --server` is left running.
 
 The Welcome behaves differently from a space:
 
@@ -81,7 +84,7 @@ loudly, with `timeout` and `eof` branches:
   text is a single literal pattern: nothing matches, it waits out the timeout, and
   it carries on as if all were fine.
 - Set `set stty_init "rows 30 columns 100"` before `spawn`, or the terminal is 0x0
-  and x8ai draws nothing.
+  and alike draws nothing.
 - Tcl reads `\x07f` as hex 7f. Write Ctrl-g followed by a hex letter as `\007f`.
 - Match single words. ratatui writes only the cells that changed, so words
   separated by spaces aren't contiguous in the raw output.

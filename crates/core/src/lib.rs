@@ -1,4 +1,4 @@
-//! Contracts shared by every x8ai subsystem.
+//! Contracts shared by every alike subsystem.
 //!
 //! This crate defines the shapes that cross boundaries:
 //!

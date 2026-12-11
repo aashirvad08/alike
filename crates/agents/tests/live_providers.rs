@@ -1,10 +1,10 @@
 //! Claude Code, configured by the app for a provider, for real. Not run by default:
 //!
 //! ```sh
-//! cargo test -p x8ai-agents --test live_providers -- --ignored --nocapture
+//! cargo test -p alike-agents --test live_providers -- --ignored --nocapture
 //! ```
 //!
-//! The credential is clearly invalid (`sk-ant-x8ai-invalid-…`) and lives in a
+//! The credential is clearly invalid (`sk-ant-alike-invalid-…`) and lives in a
 //! throwaway Keychain service that is deleted at the end. Claude Code is never
 //! sent a prompt, so no model request is made. What reaches it is read from its
 //! process (`ps -E`); the key is compared, never printed. Everything else is in a
@@ -16,18 +16,18 @@ use std::process::Command;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use x8ai_agents::adapter::{ConfigureError, configure};
-use x8ai_agents::environment::{RESOLVE_TIMEOUT, resolve};
-use x8ai_agents::{AgentRuntime, Denied, Isolation, LaunchPlan, authorize, builtin, plan};
-use x8ai_core::agent::SessionConfiguration;
-use x8ai_core::model::{LocalAvailability, ModelProviderDefinition};
-use x8ai_core::terminal::{TerminalExit, TerminalSize};
-use x8ai_git::Git;
-use x8ai_pty::{SessionEvents, Sessions, user_shell};
-use x8ai_secrets::{Keychain, SecretStore, SecretValue};
-use x8ai_workspace::{ApprovalStore, TrustStore};
+use alike_agents::adapter::{ConfigureError, configure};
+use alike_agents::environment::{RESOLVE_TIMEOUT, resolve};
+use alike_agents::{AgentRuntime, Denied, Isolation, LaunchPlan, authorize, builtin, plan};
+use alike_core::agent::SessionConfiguration;
+use alike_core::model::{LocalAvailability, ModelProviderDefinition};
+use alike_core::terminal::{TerminalExit, TerminalSize};
+use alike_git::Git;
+use alike_pty::{SessionEvents, Sessions, user_shell};
+use alike_secrets::{Keychain, SecretStore, SecretValue};
+use alike_workspace::{ApprovalStore, TrustStore};
 
-const INVALID_KEY: &str = "sk-ant-x8ai-invalid-test-key-0000000000";
+const INVALID_KEY: &str = "sk-ant-alike-invalid-test-key-0000000000";
 const SIZE: TerminalSize = TerminalSize {
     cols: 120,
     rows: 36,
@@ -142,7 +142,7 @@ fn gone_within(pid: u32, timeout: Duration) -> bool {
 }
 
 fn provider(id: &str) -> ModelProviderDefinition {
-    x8ai_providers::builtin()
+    alike_providers::builtin()
         .into_iter()
         .find(|p| p.id.as_str() == id)
         .unwrap()
@@ -199,11 +199,11 @@ fn claude_code_gets_the_provider_the_app_configures_and_nothing_leaks() {
 
     // 1-4. The credential goes into the Keychain; a new store instance (as after
     // a restart) finds it; nothing that is printed shows it.
-    let service = format!("com.x8ai.workspace.test.live.{}", std::process::id());
-    let keychain = Keychain::new(&service, "x8ai live test (invalid key)");
+    let service = format!("com.alike.workspace.test.live.{}", std::process::id());
+    let keychain = Keychain::new(&service, "alike live test (invalid key)");
     let key = SecretValue::new(INVALID_KEY).unwrap();
     keychain.set("anthropic", &key).unwrap();
-    let after_restart = Keychain::new(&service, "x8ai live test (invalid key)");
+    let after_restart = Keychain::new(&service, "alike live test (invalid key)");
     assert!(after_restart.contains("anthropic").unwrap());
     let loaded = after_restart.get("anthropic").unwrap().unwrap();
     assert_eq!(loaded, key);
@@ -222,14 +222,14 @@ fn claude_code_gets_the_provider_the_app_configures_and_nothing_leaks() {
         !n.starts_with("ANTHROPIC_")
             && !n.starts_with("CLAUDE_CODE_")
             && n != "CLAUDECODE"
-            && n != "X8AI_UNRELATED"
+            && n != "ALIKE_UNRELATED"
     });
     login.push((
         "ANTHROPIC_BASE_URL".into(),
         "https://shell-proxy.invalid".into(),
     ));
     login.push(("ANTHROPIC_MODEL".into(), "model-from-shell".into()));
-    login.push(("X8AI_UNRELATED".into(), "kept".into()));
+    login.push(("ALIKE_UNRELATED".into(), "kept".into()));
 
     let claude = builtin()
         .into_iter()
@@ -238,10 +238,10 @@ fn claude_code_gets_the_provider_the_app_configures_and_nothing_leaks() {
     let own = plan(&claude, &login, &repo_dir).expect("Claude Code is installed");
     let git = Git::new(PathBuf::from("/usr/bin/git"), &login);
     let repo = git.repository(&repo_dir).unwrap().unwrap();
-    let isolation = Isolation::new(base.join("home/.x8ai/worktrees"));
+    let isolation = Isolation::new(base.join("home/.alike/worktrees"));
     let (mut trust, _) = TrustStore::load(base.join("data/trusted.json"));
     let (mut approvals, _) = ApprovalStore::load(base.join("data/approvals.json"));
-    let (mut settings, _) = x8ai_providers::Settings::load(base.join("data/providers.json"));
+    let (mut settings, _) = alike_providers::Settings::load(base.join("data/providers.json"));
     settings
         .add_model("anthropic", "claude-haiku-4-5-20251001")
         .unwrap();
@@ -334,7 +334,7 @@ fn claude_code_gets_the_provider_the_app_configures_and_nothing_leaks() {
         None,
         "the shell's model is gone"
     );
-    assert_eq!(value(&env, "X8AI_UNRELATED"), Some("kept"));
+    assert_eq!(value(&env, "ALIKE_UNRELATED"), Some("kept"));
     assert!(value(&env, "PATH").is_some() && value(&env, "HOME").is_some());
     let names: Vec<&str> = env
         .iter()
@@ -344,7 +344,7 @@ fn claude_code_gets_the_provider_the_app_configures_and_nothing_leaks() {
     println!("7. argv ends with: --model claude-haiku-4-5-20251001");
     println!("7. provider variables it has (values not shown): {names:?}");
     println!(
-        "8. unrelated variables kept: X8AI_UNRELATED, PATH, HOME, … ({} variables)",
+        "8. unrelated variables kept: ALIKE_UNRELATED, PATH, HOME, … ({} variables)",
         env.len()
     );
     if let SessionConfiguration::App {
@@ -411,9 +411,9 @@ fn claude_code_gets_the_provider_the_app_configures_and_nothing_leaks() {
     );
     runtime.stop(&sessions, local_id).unwrap();
     assert!(gone_within(local_pid, Duration::from_secs(5)));
-    let detection = x8ai_providers::ollama::detect(
-        x8ai_agents::environment::var(&login, "PATH").map(std::ffi::OsStr::new),
-        std::net::SocketAddr::from(x8ai_providers::ollama::ADDRESS),
+    let detection = alike_providers::ollama::detect(
+        alike_agents::environment::var(&login, "PATH").map(std::ffi::OsStr::new),
+        std::net::SocketAddr::from(alike_providers::ollama::ADDRESS),
     );
     println!(
         "   Ollama session: BASE_URL localhost, AUTH_TOKEN placeholder, no key; Ollama here: {:?}",
@@ -443,6 +443,10 @@ fn claude_code_gets_the_provider_the_app_configures_and_nothing_leaks() {
         isolation.remove(&git, &repo, worktree, true).unwrap();
     }
     keychain.remove("anthropic").unwrap();
-    assert!(!files_containing(&base, b"sk-ant-x8ai").iter().any(|_| true));
+    assert!(
+        !files_containing(&base, b"sk-ant-alike")
+            .iter()
+            .any(|_| true)
+    );
     println!("cleaned up: worktrees removed, Keychain test service empty");
 }

@@ -1,9 +1,9 @@
 //! The app: the Welcome screen and the open space, and what each key and
-//! mouse action does there. It runs in the background `x8ai` (`server.rs`),
+//! mouse action does there. It runs in the background `alike` (`server.rs`),
 //! whose loop gives it the keys of the terminal attached and programs' output.
 //!
 //! One space is shown at a time, as in the desktop app. Each space opened
-//! keeps its tabs and panes while `x8ai` runs, so going back to it with `/cd`
+//! keeps its tabs and panes while `alike` runs, so going back to it with `/cd`
 //! finds them as they were left, from this terminal or another.
 
 use std::path::{Path, PathBuf};
@@ -13,6 +13,11 @@ use std::time::{Duration, Instant};
 use alacritty_terminal::grid::Scroll;
 use alacritty_terminal::term::TermMode;
 use alacritty_terminal::vte::ansi::CursorShape;
+use alike_agents::LaunchPlan;
+use alike_core::agent::AgentSessionId;
+use alike_core::terminal::{TerminalExit, TerminalSize};
+use alike_core::workspace::RecentWorkspace;
+use alike_pty::{Environment, Program, Sessions};
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use ratatui::crossterm::cursor::SetCursorStyle;
@@ -21,11 +26,6 @@ use ratatui::crossterm::event::{
 };
 use ratatui::crossterm::execute;
 use ratatui::layout::{Position, Rect};
-use x8ai_agents::LaunchPlan;
-use x8ai_core::agent::AgentSessionId;
-use x8ai_core::terminal::{TerminalExit, TerminalSize};
-use x8ai_core::workspace::RecentWorkspace;
-use x8ai_pty::{Environment, Program, Sessions};
 
 use crate::agents::Agents;
 use crate::clipboard;
@@ -40,7 +40,7 @@ use crate::theme::Theme;
 use crate::welcome::{self, Command, Context, Line, MAX_NAME_LENGTH, Suggestion};
 use crate::wire::Hello;
 
-/// How long programs get to exit after hangup when `x8ai` quits.
+/// How long programs get to exit after hangup when `alike` quits.
 const SHUTDOWN_GRACE: Duration = Duration::from_millis(500);
 
 /// How the user's editor is started on a file, as git starts it: through
@@ -82,7 +82,7 @@ pub enum Msg {
     Input(Event),
     /// A terminal attaching, typing, or gone (`server.rs`).
     Client(crate::server::ClientEvent),
-    /// Asked to end from outside (`x8ai --stop`).
+    /// Asked to end from outside (`alike --stop`).
     Terminate,
     Output(PaneId, Vec<u8>),
     PaneError(PaneId, String),
@@ -90,8 +90,8 @@ pub enum Msg {
     /// Something changed in this space's folder.
     FilesChanged(PathBuf),
     /// What looking for local models (Ollama) found.
-    Local(x8ai_providers::ollama::Detection),
-    /// An agent called one of `x8ai`'s own tools (ADR 0026).
+    Local(alike_providers::ollama::Detection),
+    /// An agent called one of `alike`'s own tools (ADR 0026).
     Tool(crate::workers::Call),
 }
 
@@ -113,9 +113,9 @@ pub enum Screen {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     /// Keys go to the focused pane or the file list; Ctrl-g is the prefix
-    /// for x8ai's own keys.
+    /// for alike's own keys.
     Normal,
-    /// Ctrl-g was pressed: the next key is x8ai's.
+    /// Ctrl-g was pressed: the next key is alike's.
     Prefix,
     /// Reading the scrollback: keys move the view.
     Scroll,
@@ -123,7 +123,7 @@ pub enum Mode {
     Help,
 }
 
-/// Ctrl-g: the prefix for x8ai's keys in a space. Not Ctrl-Space, which macOS
+/// Ctrl-g: the prefix for alike's keys in a space. Not Ctrl-Space, which macOS
 /// keeps for switching input sources, nor Ctrl-b (tmux) or Ctrl-a (readline).
 const PREFIX: char = 'g';
 
@@ -143,8 +143,8 @@ pub enum Ask {
     /// Stop trusting the folder: its approvals go, its agents stop.
     Untrust(PathBuf),
     /// Allow this launch in its folder (the agent, if the first `true`), these
-    /// MCP servers, and `x8ai`'s own (if the second), then go on.
-    Approve(Box<LaunchPlan>, bool, Vec<x8ai_mcp::Prepared>, bool, Then),
+    /// MCP servers, and `alike`'s own (if the second), then go on.
+    Approve(Box<LaunchPlan>, bool, Vec<alike_mcp::Prepared>, bool, Then),
     /// Remove a session and its worktree; with `true`, its uncommitted
     /// changes go too.
     Remove(AgentSessionId, bool),
@@ -216,7 +216,7 @@ pub struct App {
     pub question_scroll: u16,
     /// A form or a picker on top.
     pub dialog: Option<Dialog>,
-    /// Why `x8ai` stopped, when it was not the user's choice.
+    /// Why `alike` stopped, when it was not the user's choice.
     pub failure: Option<String>,
     recent: Vec<RecentWorkspace>,
     chosen_name: Option<String>,
@@ -229,7 +229,7 @@ pub struct App {
     /// and the agent's id (ADR 0023).
     drafts: std::collections::HashMap<(PathBuf, String), Draft>,
     /// The catalog's items as the Catalog panel last read them.
-    catalog: Vec<x8ai_core::catalog::CatalogItem>,
+    catalog: Vec<alike_core::catalog::CatalogItem>,
     /// Agents whose panes were closed while they ran: still ending.
     ending: Vec<AgentSessionId>,
     /// The context being composed (ADR 0027), between its boxes.
@@ -249,7 +249,7 @@ pub struct App {
     quit: bool,
     /// Ctrl-g d: the terminal lets go, everything keeps running.
     detach: bool,
-    /// The folder `x8ai` was run in, offered on the Welcome until a space is
+    /// The folder `alike` was run in, offered on the Welcome until a space is
     /// shown: Enter on an empty line opens it.
     here: Option<PathBuf>,
 }
@@ -315,7 +315,7 @@ impl App {
     // The terminal attached
 
     /// A terminal attached: drawn for at its size and colors, its folder the
-    /// one relative paths start from, and `x8ai <folder>` opened. `x8ai`
+    /// one relative paths start from, and `alike <folder>` opened. `alike`
     /// alone opens on the Welcome, whatever was shown before: the open space
     /// keeps running behind it, and Esc goes back to it.
     pub fn attach(&mut self, hello: &Hello) {
@@ -335,7 +335,7 @@ impl App {
         }
         if hello.version != env!("CARGO_PKG_VERSION") {
             self.say(format!(
-                "x8ai {} is installed; this is {}, started before. Quit it (Ctrl-g q) and run x8ai to use the new one.",
+                "alike {} is installed; this is {}, started before. Quit it (Ctrl-g q) and run alike to use the new one.",
                 hello.version,
                 env!("CARGO_PKG_VERSION")
             ));
@@ -355,7 +355,7 @@ impl App {
         Some((name, welcome::tilde(here, self.spaces.home())))
     }
 
-    /// The folder `x8ai` was run in, to offer on the Welcome: not the home
+    /// The folder `alike` was run in, to offer on the Welcome: not the home
     /// folder, nor the open space or a folder inside it, where Enter already
     /// goes back to that space.
     fn offered_here(&self) -> Option<PathBuf> {
@@ -608,7 +608,7 @@ impl App {
         }
     }
 
-    /// Opens `folder` (`x8ai <folder>`) and goes to it; on failure the Welcome
+    /// Opens `folder` (`alike <folder>`) and goes to it; on failure the Welcome
     /// says why.
     pub fn open_at_start(&mut self, folder: &str) {
         let path = welcome::resolve(folder, &self.cwd, self.spaces.home());
@@ -722,14 +722,14 @@ impl App {
                     .current
                     .id
                     .iter()
-                    .map(|id| ("X8AI_SPACE".to_owned(), id.clone()))
+                    .map(|id| ("ALIKE_SPACE".to_owned(), id.clone()))
                     .collect();
             }
         };
         let trusted = root.as_deref().is_none_or(|r| self.spaces.is_trusted(r));
         let title = format!("{} ({})", self.current.name, space.id);
-        let (env, problem) = x8ai_addons::terminal_env(
-            &x8ai_addons::SpaceTerminal {
+        let (env, problem) = alike_addons::terminal_env(
+            &alike_addons::SpaceTerminal {
                 id: &space.id,
                 title: &title,
                 addons: &space.addons,
@@ -737,7 +737,7 @@ impl App {
                 trusted,
             },
             &self.mac(),
-            x8ai_addons::is_zsh(&x8ai_pty::user_shell()),
+            alike_addons::is_zsh(&alike_pty::user_shell()),
             self.spaces.data_dir(),
         );
         if let Some(problem) = problem {
@@ -798,7 +798,7 @@ impl App {
             args: vec![
                 "-c".into(),
                 EDITOR_SCRIPT.into(),
-                "x8ai-editor".into(),
+                "alike-editor".into(),
                 path.clone().into_os_string(),
             ],
             cwd: self.current.root.clone(),
@@ -811,7 +811,7 @@ impl App {
         }
     }
 
-    /// The editor's environment: x8ai's own, with the programs turned off in
+    /// The editor's environment: alike's own, with the programs turned off in
     /// the open space hidden, as in its shells.
     fn editor_env(&mut self) -> Environment {
         let Ok(space) = self.spaces.space(self.current.root.as_deref()) else {
@@ -821,14 +821,14 @@ impl App {
             return Environment::Inherit;
         }
         let title = format!("{} ({})", self.current.name, space.id);
-        let terminal = x8ai_addons::SpaceTerminal {
+        let terminal = alike_addons::SpaceTerminal {
             id: &space.id,
             title: &title,
             addons: &space.addons,
             off: &space.off,
             trusted: false,
         };
-        match x8ai_addons::off_programs(&terminal, self.spaces.data_dir()) {
+        match alike_addons::off_programs(&terminal, self.spaces.data_dir()) {
             Ok(Some(off)) => {
                 let mut vars = environment();
                 let path = vars
@@ -1474,10 +1474,10 @@ impl App {
         } else {
             self.question = Some(Question {
                 ask: Ask::Quit,
-                title: "Quit x8ai?".to_owned(),
+                title: "Quit alike?".to_owned(),
                 lines: vec![
                     format!("Still running: {}. Quitting stops it.", busy.join(", ")),
-                    "To leave it running instead, press n, then Ctrl-g d: x8ai keeps running in the background.".to_owned(),
+                    "To leave it running instead, press n, then Ctrl-g d: alike keeps running in the background.".to_owned(),
                 ],
                 yes: "quit",
             });

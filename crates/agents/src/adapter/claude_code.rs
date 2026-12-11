@@ -35,9 +35,9 @@
 //! the session, in interactive mode too. `CLAUDE.md`, output styles and Claude
 //! Code's own skills are left as they are.
 
+use alike_core::model::{ModelProviderDefinition, ProviderApi, ProviderEndpoint};
+use alike_secrets::SecretValue;
 use serde_json::{Map, json};
-use x8ai_core::model::{ModelProviderDefinition, ProviderApi, ProviderEndpoint};
-use x8ai_secrets::SecretValue;
 
 use super::{
     AgentAdapter, AgentMcpServer, AgentMcpTransport, Configuration, McpConfiguration, endpoint_for,

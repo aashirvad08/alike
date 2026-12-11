@@ -1,4 +1,4 @@
-//! Agent commands: the IPC face of `x8ai-agents` (docs/agent-runtime.md).
+//! Agent commands: the IPC face of `alike-agents` (docs/agent-runtime.md).
 //!
 //! The webview can ask which agents exist, ask for an agent to be approved in the
 //! open workspace, create an agent session there, and run the agent in it. It
@@ -20,31 +20,31 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager, State, WebviewWindow};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
-use x8ai_agents::adapter::{self, AgentMcpServer, AgentMcpTransport, AgentSkill, ConfigureError};
-use x8ai_agents::discovery::find_executable;
-use x8ai_agents::environment::{RESOLVE_TIMEOUT, resolve, var};
-use x8ai_agents::isolation::{self, Isolation};
-use x8ai_agents::{AgentRuntime, AgentSession, Denied, LaunchPlan, RunError, SessionState, plan};
-use x8ai_core::agent::{
+use alike_agents::adapter::{self, AgentMcpServer, AgentMcpTransport, AgentSkill, ConfigureError};
+use alike_agents::discovery::find_executable;
+use alike_agents::environment::{RESOLVE_TIMEOUT, resolve, var};
+use alike_agents::isolation::{self, Isolation};
+use alike_agents::{AgentRuntime, AgentSession, Denied, LaunchPlan, RunError, SessionState, plan};
+use alike_core::agent::{
     AgentChangedFile, AgentChanges, AgentDefinition, AgentList, AgentRemoval, AgentSessionId,
     AgentSessionInfo, AgentSessionState, AgentStatus, AgentWorktree, ChangeKind,
     SessionConfiguration, WorkspaceIsolation,
 };
-use x8ai_core::error::{CommandError, ErrorCode};
-use x8ai_core::id::IntegrationId;
-use x8ai_core::mcp::{McpEnvSource, McpServerTransport};
-use x8ai_core::model::{CredentialState, ModelSelection};
-use x8ai_core::skill::{Skill, SkillRef};
-use x8ai_core::terminal::TerminalExit;
-use x8ai_core::terminal::{TerminalInfo, TerminalSize};
-use x8ai_core::workspace::FileContent;
-use x8ai_git::{FileStatus, Git, Repository};
-use x8ai_mcp::{Launch, MaterialTransport, Prepared};
-use x8ai_pty::SessionEvents;
-use x8ai_workspace::Workspace;
+use alike_core::error::{CommandError, ErrorCode};
+use alike_core::id::IntegrationId;
+use alike_core::mcp::{McpEnvSource, McpServerTransport};
+use alike_core::model::{CredentialState, ModelSelection};
+use alike_core::skill::{Skill, SkillRef};
+use alike_core::terminal::TerminalExit;
+use alike_core::terminal::{TerminalInfo, TerminalSize};
+use alike_core::workspace::FileContent;
+use alike_git::{FileStatus, Git, Repository};
+use alike_mcp::{Launch, MaterialTransport, Prepared};
+use alike_pty::SessionEvents;
+use alike_workspace::Workspace;
+use tauri::ipc::Channel;
+use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 use crate::mcp::{Mcp, RunServer};
 use crate::providers::Providers;
@@ -80,7 +80,7 @@ pub(crate) struct Resolved {
 impl Default for Agents {
     fn default() -> Self {
         Self {
-            definitions: x8ai_agents::builtin(),
+            definitions: alike_agents::builtin(),
             runtime: AgentRuntime::default(),
             environment: Mutex::new(None),
             reading: Mutex::new(()),
@@ -130,7 +130,7 @@ impl Agents {
         if !refresh && let Some(resolved) = before {
             return resolved;
         }
-        let shell = PathBuf::from(x8ai_pty::user_shell());
+        let shell = PathBuf::from(alike_pty::user_shell());
         let resolved = Arc::new(match resolve(&shell, &home(), RESOLVE_TIMEOUT) {
             Ok(vars) => Resolved {
                 vars,
@@ -268,12 +268,12 @@ fn launch_plan(
 
 /// A launch's MCP servers: every one attached to the session, those that will
 /// run, exactly as they would, and the others with the reason.
-type McpSelection = x8ai_mcp::Selection;
+type McpSelection = alike_mcp::Selection;
 
 /// What `definition`'s agent can do with MCP servers, as its adapter says.
-fn agent_mcp(definition: &AgentDefinition) -> x8ai_mcp::AgentMcp<'_> {
+fn agent_mcp(definition: &AgentDefinition) -> alike_mcp::AgentMcp<'_> {
     let transports = &definition.capabilities.mcp_transports;
-    x8ai_mcp::AgentMcp {
+    alike_mcp::AgentMcp {
         name: &definition.name,
         support: adapter::mcp_support(definition.id.as_str(), transports),
         transports,
@@ -282,7 +282,7 @@ fn agent_mcp(definition: &AgentDefinition) -> x8ai_mcp::AgentMcp<'_> {
 
 /// The servers a new session of `definition` in `root` gets: every enabled global
 /// and workspace server the agent can use, and the session servers `chosen`
-/// (`x8ai_mcp::selection::for_new_session`).
+/// (`alike_mcp::selection::for_new_session`).
 fn mcp_for_new_session(
     mcp: &Mcp,
     definition: &AgentDefinition,
@@ -297,7 +297,7 @@ fn mcp_for_new_session(
                 .map_err(|e| CommandError::new(ErrorCode::InvalidInput, e.to_string()))
         })
         .collect::<Result<_, _>>()?;
-    x8ai_mcp::selection::for_new_session(
+    alike_mcp::selection::for_new_session(
         &mcp.servers(),
         &agent_mcp(definition),
         root,
@@ -306,7 +306,7 @@ fn mcp_for_new_session(
         path,
     )
     .map_err(|error| match error {
-        x8ai_mcp::ChoiceError::Unsupported { agent, reason } => {
+        alike_mcp::ChoiceError::Unsupported { agent, reason } => {
             configure_error(ConfigureError::McpUnsupported { agent, reason })
         }
         other => CommandError::new(ErrorCode::InvalidInput, other.to_string()),
@@ -322,7 +322,7 @@ fn mcp_for_run(
     attached: &[IntegrationId],
     path: Option<&str>,
 ) -> McpSelection {
-    x8ai_mcp::selection::for_run(
+    alike_mcp::selection::for_run(
         &mcp.servers(),
         &agent_mcp(definition),
         root,
@@ -501,7 +501,7 @@ fn ask_approval(
         workspaces.approve(plan)?;
     }
     if !servers.is_empty() {
-        let pairs: Vec<(&str, &x8ai_mcp::Material)> = servers
+        let pairs: Vec<(&str, &alike_mcp::Material)> = servers
             .iter()
             .map(|p| (p.server.id.as_str(), &p.material))
             .collect();
@@ -520,14 +520,14 @@ fn check_mcp(app: &AppHandle, root: &Path, selection: &McpSelection) -> Result<(
         .state::<Workspaces>()
         .with_trust(|trust| {
             mcp.with_approvals(|approvals| {
-                x8ai_mcp::authorize(root, &selection.prepared, trust, approvals).map(|_| ())
+                alike_mcp::authorize(root, &selection.prepared, trust, approvals).map(|_| ())
             })
         })
         .ok_or_else(|| CommandError::new(ErrorCode::PermissionDenied, "trust is unavailable"))??;
     outcome.map_err(mcp_denied)
 }
 
-fn mcp_denied(reason: x8ai_mcp::Denied) -> CommandError {
+fn mcp_denied(reason: alike_mcp::Denied) -> CommandError {
     CommandError::new(ErrorCode::PermissionDenied, format!("MCP: {reason}"))
 }
 
@@ -562,7 +562,7 @@ fn skills_for_new_session(
         }));
     }
     let all = skills.skills();
-    let attached = x8ai_skills::attach(&all, root, &chosen)
+    let attached = alike_skills::attach(&all, root, &chosen)
         .map_err(|e| CommandError::new(ErrorCode::InvalidInput, e.to_string()))?;
     Ok(attached.into_iter().cloned().collect())
 }
@@ -571,7 +571,7 @@ fn skills_for_new_session(
 /// the reason, when one was removed or changed since.
 fn skills_for_run(skills: &Skills, recorded: &[SkillRef]) -> Result<Vec<AgentSkill>, CommandError> {
     let all = skills.skills();
-    let resolved = x8ai_skills::resolve(&all, recorded)
+    let resolved = alike_skills::resolve(&all, recorded)
         .map_err(|e| CommandError::new(ErrorCode::Conflict, format!("Skills: {e}")))?;
     Ok(resolved
         .into_iter()
@@ -660,7 +660,7 @@ pub(crate) fn agent_statuses(
         .definitions
         .iter()
         .map(|definition| {
-            x8ai_agents::status(
+            alike_agents::status(
                 definition,
                 &environment.vars,
                 &lookup_in,
@@ -817,7 +817,7 @@ fn request_approval(
     let agent_needed = !workspaces.is_approved(plan);
     let servers: Vec<&Prepared> = app
         .state::<Mcp>()
-        .with_approvals(|a| x8ai_mcp::unapproved(&plan.workspace, &selection.prepared, a))?;
+        .with_approvals(|a| alike_mcp::unapproved(&plan.workspace, &selection.prepared, a))?;
     if !agent_needed && servers.is_empty() {
         return Ok(true);
     }
@@ -1046,7 +1046,7 @@ fn start_mcp(
     mcp.stop(session.0);
     let mut launches = Vec::new();
     for prepared in &selection.prepared {
-        let env = x8ai_mcp::environment(&prepared.server, &environment.vars, mcp.secrets.as_ref())
+        let env = alike_mcp::environment(&prepared.server, &environment.vars, mcp.secrets.as_ref())
             .map_err(|e| CommandError::new(ErrorCode::NotFound, format!("MCP: {e}")))?;
         launches.extend(Launch::new(prepared, env, cwd.to_owned()));
     }
@@ -1058,7 +1058,7 @@ fn start_mcp(
             .with_trust(|trust| {
                 mcp.with_approvals(|approvals| {
                     let authorized =
-                        x8ai_mcp::authorize(&root, &selection.prepared, trust, approvals)
+                        alike_mcp::authorize(&root, &selection.prepared, trust, approvals)
                             .map_err(mcp_denied)?;
                     mcp.runtime
                         .start(session.0, &authorized, launches)
@@ -1087,7 +1087,7 @@ fn start_mcp(
                         .unwrap_or_default();
                     AgentMcpTransport::Stdio {
                         command: bridge.clone(),
-                        args: vec![x8ai_mcp::bridge::FLAG.to_owned(), socket],
+                        args: vec![alike_mcp::bridge::FLAG.to_owned(), socket],
                     }
                 }
             },
@@ -1311,7 +1311,7 @@ pub async fn agent_read_file(
 fn worktree_of(
     agents: &Agents,
     session: AgentSessionId,
-) -> Result<x8ai_agents::Worktree, CommandError> {
+) -> Result<alike_agents::Worktree, CommandError> {
     let record = agents
         .runtime
         .get(session)
@@ -1401,7 +1401,7 @@ fn configure_error(error: ConfigureError) -> CommandError {
     CommandError::new(code, error.to_string())
 }
 
-fn git_error(error: x8ai_git::Error) -> CommandError {
+fn git_error(error: alike_git::Error) -> CommandError {
     CommandError::new(ErrorCode::Internal, error.to_string())
 }
 
@@ -1430,8 +1430,8 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use x8ai_core::model::ProviderAuth;
-    use x8ai_secrets::{Cached, Error, MemoryStore, SecretStore, SecretValue};
+    use alike_core::model::ProviderAuth;
+    use alike_secrets::{Cached, Error, MemoryStore, SecretStore, SecretValue};
 
     use super::*;
 
@@ -1464,7 +1464,7 @@ mod tests {
 
     #[test]
     fn a_session_reads_its_key_only_to_start_and_once_per_app_run() {
-        let temp = std::env::temp_dir().join(format!("x8ai-key-reads-{}", std::process::id()));
+        let temp = std::env::temp_dir().join(format!("alike-key-reads-{}", std::process::id()));
         let bin = temp.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
         let codex = bin.join("codex");
@@ -1482,9 +1482,9 @@ mod tests {
         let ProviderAuth::ApiKey { secret } = &openai.auth else {
             panic!("OpenAI takes a key")
         };
-        let key = SecretValue::new("sk-x8ai-test-not-a-real-key").unwrap();
+        let key = SecretValue::new("sk-alike-test-not-a-real-key").unwrap();
         counting.store.set(secret.as_str(), &key).unwrap();
-        let definition = x8ai_agents::builtin()
+        let definition = alike_agents::builtin()
             .into_iter()
             .find(|a| a.id.as_str() == "codex")
             .unwrap();
@@ -1525,7 +1525,7 @@ mod tests {
             assert!(
                 plan.env
                     .iter()
-                    .any(|(n, v)| n == "X8AI_CODEX_API_KEY" && v == key.expose())
+                    .any(|(n, v)| n == "ALIKE_CODEX_API_KEY" && v == key.expose())
             );
         }
         assert_eq!(reads(), 1);

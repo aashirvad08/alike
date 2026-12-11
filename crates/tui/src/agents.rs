@@ -1,8 +1,8 @@
-//! Agents in `x8ai`: the app's agent runtime (`x8ai-agents`), the same
+//! Agents in `alike`: the app's agent runtime (`alike-agents`), the same
 //! definitions, worktrees and approvals (docs/agent-runtime.md,
 //! docs/multi-agent.md). A session gets the model, MCP servers and skills
 //! chosen for it (ADR 0023): the key from the Keychain, the servers through
-//! `x8ai`'s own MCP runtime and bridge, the skills in its prompt.
+//! `alike`'s own MCP runtime and bridge, the skills in its prompt.
 //!
 //! This module plans, creates and inspects sessions; the app asks the user and
 //! runs them on panes (`app.rs`). Trust and approvals are checked through the
@@ -11,20 +11,20 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use x8ai_agents::adapter::{self, AgentMcpServer, AgentMcpTransport, AgentSkill, ConfigureError};
-use x8ai_agents::discovery::find_executable;
-use x8ai_agents::environment::var;
-use x8ai_agents::isolation::{self, Isolation};
-use x8ai_agents::{AgentRuntime, AgentSession, Denied, LaunchPlan, plan};
-use x8ai_core::agent::{AgentDefinition, AgentSessionId, SessionConfiguration};
-use x8ai_core::id::IntegrationId;
-use x8ai_core::mcp::McpServerTransport;
-use x8ai_core::model::ModelSelection;
-use x8ai_core::skill::{Skill, SkillRef};
-use x8ai_git::{Changes, FileStatus, Git, Repository};
-use x8ai_mcp::builtin::Tools;
-use x8ai_mcp::{BuiltIn, Launch, Selection, selection};
-use x8ai_workspace::TrustStore;
+use alike_agents::adapter::{self, AgentMcpServer, AgentMcpTransport, AgentSkill, ConfigureError};
+use alike_agents::discovery::find_executable;
+use alike_agents::environment::var;
+use alike_agents::isolation::{self, Isolation};
+use alike_agents::{AgentRuntime, AgentSession, Denied, LaunchPlan, plan};
+use alike_core::agent::{AgentDefinition, AgentSessionId, SessionConfiguration};
+use alike_core::id::IntegrationId;
+use alike_core::mcp::McpServerTransport;
+use alike_core::model::ModelSelection;
+use alike_core::skill::{Skill, SkillRef};
+use alike_git::{Changes, FileStatus, Git, Repository};
+use alike_mcp::builtin::Tools;
+use alike_mcp::{BuiltIn, Launch, Selection, selection};
+use alike_workspace::TrustStore;
 
 use crate::services::Services;
 
@@ -59,13 +59,13 @@ pub struct Agents {
 }
 
 impl Agents {
-    /// `env` is the environment agents get: `x8ai`'s own, which the user's
+    /// `env` is the environment agents get: `alike`'s own, which the user's
     /// shell set up when they started it (ADR 0022). The app reads it from a
     /// login shell instead, having none; one started from inside a terminal
     /// would stop, waiting to own it.
     pub fn new(home: &Path, env: Vec<(String, String)>) -> Self {
         Self {
-            definitions: x8ai_agents::builtin(),
+            definitions: alike_agents::builtin(),
             runtime: AgentRuntime::default(),
             isolation: Isolation::new(isolation::default_root(home)),
             env,
@@ -151,7 +151,7 @@ impl Agents {
     }
 
     /// The agent sessions of `root`, oldest first, with the worktrees left
-    /// from earlier runs (of `x8ai` or the app) found again.
+    /// from earlier runs (of `alike` or the app) found again.
     pub fn sessions_in(&self, root: &Path) -> Vec<AgentSession> {
         if let Some(git) = self.git()
             && let Ok(Some(repo)) = git.repository(root)
@@ -317,7 +317,7 @@ impl Agents {
             .to_string());
         }
         let all = services.skills();
-        let attached = x8ai_skills::attach(&all, root, chosen).map_err(|e| e.to_string())?;
+        let attached = alike_skills::attach(&all, root, chosen).map_err(|e| e.to_string())?;
         Ok(attached.into_iter().cloned().collect())
     }
 
@@ -328,7 +328,7 @@ impl Agents {
         recorded: &[SkillRef],
     ) -> Result<Vec<AgentSkill>, String> {
         let all = services.skills();
-        let resolved = x8ai_skills::resolve(&all, recorded).map_err(|e| format!("Skills: {e}"))?;
+        let resolved = alike_skills::resolve(&all, recorded).map_err(|e| format!("Skills: {e}"))?;
         Ok(resolved
             .into_iter()
             .map(|s| AgentSkill {
@@ -341,7 +341,7 @@ impl Agents {
 
     /// The plan with its MCP servers ready: a socket for each stdio server,
     /// where it starts when the agent connects, and the agent told where each
-    /// server is, through its adapter. `x8ai` itself is the agent's bridge to
+    /// server is, through its adapter. `alike` itself is the agent's bridge to
     /// a socket (`--mcp-bridge`).
     #[allow(clippy::too_many_arguments)]
     pub fn start_mcp(
@@ -354,17 +354,17 @@ impl Agents {
         selection: &Selection,
         workers: Option<Arc<dyn Tools>>,
         trust: &TrustStore,
-        approvals: &x8ai_mcp::Approvals,
+        approvals: &alike_mcp::Approvals,
     ) -> Result<LaunchPlan, String> {
         // An earlier run of this session stops first.
         services.mcp.stop(session.0);
         let mut launches = Vec::new();
         for prepared in &selection.prepared {
-            let env = x8ai_mcp::environment(&prepared.server, &self.env, services.mcp_secrets())
+            let env = alike_mcp::environment(&prepared.server, &self.env, services.mcp_secrets())
                 .map_err(|e| format!("MCP: {e}"))?;
             launches.extend(Launch::new(prepared, env, cwd.to_owned()));
         }
-        // x8ai's own server, to start agents in panes (ADR 0026).
+        // alike's own server, to start agents in panes (ADR 0026).
         let built_in = match workers {
             Some(tools) => Some(
                 BuiltIn::authorize(
@@ -373,7 +373,7 @@ impl Agents {
                     &plan.workspace,
                     trust,
                     approvals,
-                    "x8ai",
+                    "alike",
                     env!("CARGO_PKG_VERSION"),
                     tools,
                 )
@@ -385,7 +385,7 @@ impl Agents {
             Vec::new()
         } else {
             let authorized =
-                x8ai_mcp::authorize(&plan.workspace, &selection.prepared, trust, approvals)
+                alike_mcp::authorize(&plan.workspace, &selection.prepared, trust, approvals)
                     .map_err(|e| e.to_string())?;
             services
                 .mcp
@@ -393,7 +393,7 @@ impl Agents {
                 .map_err(|e| format!("MCP: {e}"))?
         };
         let bridge =
-            std::env::current_exe().map_err(|e| format!("cannot find x8ai itself: {e}"))?;
+            std::env::current_exe().map_err(|e| format!("cannot find alike itself: {e}"))?;
         let servers: Vec<AgentMcpServer> = selection
             .prepared
             .iter()
@@ -411,7 +411,7 @@ impl Agents {
                             .unwrap_or_default();
                         AgentMcpTransport::Stdio {
                             command: bridge.clone(),
-                            args: vec![x8ai_mcp::bridge::FLAG.to_owned(), socket],
+                            args: vec![alike_mcp::bridge::FLAG.to_owned(), socket],
                         }
                     }
                 },
@@ -419,13 +419,13 @@ impl Agents {
             .chain(
                 endpoints
                     .iter()
-                    .filter(|e| e.id.as_str() == x8ai_core::mcp::WORKERS_SERVER)
+                    .filter(|e| e.id.as_str() == alike_core::mcp::WORKERS_SERVER)
                     .map(|e| AgentMcpServer {
                         id: e.id.clone(),
                         transport: AgentMcpTransport::Stdio {
                             command: bridge.clone(),
                             args: vec![
-                                x8ai_mcp::bridge::FLAG.to_owned(),
+                                alike_mcp::bridge::FLAG.to_owned(),
                                 e.socket.display().to_string(),
                             ],
                         },
@@ -627,7 +627,7 @@ fn shown(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use x8ai_git::ChangedFile;
+    use alike_git::ChangedFile;
 
     use super::*;
 

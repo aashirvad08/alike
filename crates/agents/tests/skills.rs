@@ -7,16 +7,16 @@ use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use x8ai_agents::adapter::{
+use alike_agents::adapter::{
     AgentSkill, ConfigureError, MAX_SKILLS_TEXT, attach_mcp, attach_skills, skills_support,
 };
-use x8ai_agents::{AgentRuntime, LaunchPlan, RunError, authorize, builtin, plan};
-use x8ai_core::agent::AgentAvailability;
-use x8ai_core::id::IntegrationId;
-use x8ai_core::skill::SkillRef;
-use x8ai_core::terminal::{TerminalExit, TerminalSize};
-use x8ai_pty::{SessionEvents, Sessions};
-use x8ai_workspace::{ApprovalStore, TrustStore};
+use alike_agents::{AgentRuntime, LaunchPlan, RunError, authorize, builtin, plan};
+use alike_core::agent::AgentAvailability;
+use alike_core::id::IntegrationId;
+use alike_core::skill::SkillRef;
+use alike_core::terminal::{TerminalExit, TerminalSize};
+use alike_pty::{SessionEvents, Sessions};
+use alike_workspace::{ApprovalStore, TrustStore};
 
 const FAKE_AGENT: &str = r#"#!/bin/sh
 for arg in "$@"; do printf '%s\n---\n' "$arg"; done > "$HOME/agent-args"
@@ -109,7 +109,7 @@ fn claude_code_gets_the_sessions_skills_through_append_system_prompt() {
     assert_eq!(plan.env, before.env);
     assert_eq!(plan.args, before.args);
     // With MCP servers too, each keeps its own arguments.
-    let both = attach_mcp(plan, &[x8ai_core::mcp::McpTransportKind::Stdio], &[]).unwrap();
+    let both = attach_mcp(plan, &[alike_core::mcp::McpTransportKind::Stdio], &[]).unwrap();
     assert_eq!(both.extra_args.len(), 2);
 }
 
@@ -144,10 +144,10 @@ fn codex_is_found_by_the_runtime_and_takes_a_model_but_no_mcp_or_skills() {
         .expect("defined");
     assert_eq!(
         codex.capabilities.model_apis,
-        [x8ai_core::model::ProviderApi::OpenAiResponses]
+        [alike_core::model::ProviderApi::OpenAiResponses]
     );
     assert!(codex.capabilities.mcp_transports.is_empty());
-    assert!(x8ai_agents::adapter::adapter("codex").is_some());
+    assert!(alike_agents::adapter::adapter("codex").is_some());
     assert!(skills_support("codex").is_err());
     let m = machine();
     // Installed means the runtime found its program, nothing else.
@@ -160,7 +160,7 @@ fn codex_is_found_by_the_runtime_and_takes_a_model_but_no_mcp_or_skills() {
     );
     assert!(matches!(
         missing,
-        Err(x8ai_agents::Denied::NotInstalled { .. })
+        Err(alike_agents::Denied::NotInstalled { .. })
     ));
     let _ = AgentAvailability::NotInstalled {
         program: "codex".into(),
@@ -279,9 +279,9 @@ fn a_worktree_remembers_its_sessions_skills_by_reference_only() {
     git(&["init", "-q"]);
     git(&["add", "."]);
     git(&["commit", "-qm", "start"]);
-    let git_cli = x8ai_git::Git::new(PathBuf::from("/usr/bin/git"), &m.env());
+    let git_cli = alike_git::Git::new(PathBuf::from("/usr/bin/git"), &m.env());
     let repo = git_cli.repository(&repo_dir).unwrap().unwrap();
-    let isolation = x8ai_agents::Isolation::new(m.root.join("home/.x8ai/worktrees"));
+    let isolation = alike_agents::Isolation::new(m.root.join("home/.alike/worktrees"));
     let recorded = vec![skill("tests-first", "Tests first", "Write the test first.").reference];
     let worktree = isolation
         .create(

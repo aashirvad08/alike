@@ -7,8 +7,8 @@
 //!
 //! Every argument is untrusted input from the webview and must be validated here.
 
+use alike_core::app::AppInfo;
 use tauri::AppHandle;
-use x8ai_core::app::AppInfo;
 
 #[tauri::command]
 pub fn get_app_info(app: AppHandle) -> AppInfo {

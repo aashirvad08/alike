@@ -1,11 +1,11 @@
-//! `x8ai` end to end, step 4: a provider's key and a model id saved in the
+//! `alike` end to end, step 4: a provider's key and a model id saved in the
 //! Models panel, an MCP server with a secret in the MCP panel, a skill written
 //! in the Catalog; each chosen for Claude Code's next launch, asked about once,
 //! and reaching the agent: its model, the key in its environment, the skill in
-//! its system prompt, and the MCP server, which answers through `x8ai`'s
+//! its system prompt, and the MCP server, which answers through `alike`'s
 //! bridge with its secret.
 //!
-//! Secrets go to a file (`X8AI_TEST_SECRETS`, debug builds only), never the
+//! Secrets go to a file (`ALIKE_TEST_SECRETS`, debug builds only), never the
 //! user's Keychain. The agent is a Python script named `claude` that does what
 //! Claude Code does with `--mcp-config`: it starts the bridge and talks to the
 //! server through it.
@@ -17,7 +17,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use common::{CTRL_G, X8ai};
+use common::{Alike, CTRL_G};
 
 fn script(path: &Path, text: &str) {
     fs::write(path, text).unwrap();
@@ -92,10 +92,10 @@ fn models_mcp_servers_and_skills_reach_the_agent() {
     // A short folder for the MCP sockets: the temporary home is too long for
     // a socket's path.
     let sockets = tempfile::Builder::new()
-        .prefix("x8")
+        .prefix("al")
         .tempdir_in("/tmp")
         .unwrap();
-    let mut x8ai = X8ai::start_with(
+    let mut alike = Alike::start_with(
         &home,
         &["proj"],
         &[
@@ -104,110 +104,110 @@ fn models_mcp_servers_and_skills_reach_the_agent() {
                 format!("{}:/usr/bin:/bin:/usr/sbin:/sbin", bin.display()),
             ),
             ("GIT_CONFIG_GLOBAL", "/dev/null".to_owned()),
-            ("X8AI_TEST_SECRETS", secrets.display().to_string()),
+            ("ALIKE_TEST_SECRETS", secrets.display().to_string()),
             (
-                "X8AI_TEST_MCP_SOCKETS",
+                "ALIKE_TEST_MCP_SOCKETS",
                 sockets.path().join("s").display().to_string(),
             ),
         ],
     );
-    x8ai.wait_for_space("proj  Untrusted");
+    alike.wait_for_space("proj  Untrusted");
 
     // Models: Anthropic's key, saved and never shown, and a model id of ours.
-    x8ai.keys(&format!("{CTRL_G}m"));
-    x8ai.wait_for("no key: s saves one");
-    x8ai.keys("s");
-    x8ai.wait_until("the key form", |s| {
+    alike.keys(&format!("{CTRL_G}m"));
+    alike.wait_for("no key: s saves one");
+    alike.keys("s");
+    alike.wait_until("the key form", |s| {
         s.contains("Anthropic's API key") && s.contains("enter save")
     });
-    x8ai.keys("sk-ant-test-0000\r");
-    let screen = x8ai.wait_for("Anthropic's key is saved in your Keychain.");
+    alike.keys("sk-ant-test-0000\r");
+    let screen = alike.wait_for("Anthropic's key is saved in your Keychain.");
     assert!(!screen.contains("sk-ant-test"), "{screen}");
     assert!(
         fs::read_to_string(&secrets)
             .unwrap()
             .contains("sk-ant-test-0000")
     );
-    x8ai.keys("a");
-    x8ai.wait_until("the model form", |s| {
+    alike.keys("a");
+    alike.wait_until("the model form", |s| {
         s.contains("Add a model id to Anthropic") && s.contains("enter save")
     });
-    x8ai.keys("claude-test-1\r");
-    x8ai.wait_for("claude-test-1 added.");
-    let (col, row) = x8ai.find("claude-test-1").unwrap();
-    x8ai.click(col, row);
-    x8ai.keys("\r");
-    x8ai.wait_until("which agent", |s| {
+    alike.keys("claude-test-1\r");
+    alike.wait_for("claude-test-1 added.");
+    let (col, row) = alike.find("claude-test-1").unwrap();
+    alike.click(col, row);
+    alike.keys("\r");
+    alike.wait_until("which agent", |s| {
         s.contains("For which agent's next launch?") && s.contains("enter choose")
     });
-    x8ai.keys("\r");
-    x8ai.wait_for("Claude Code's next session uses anthropic · claude-test-1.");
+    alike.keys("\r");
+    alike.wait_for("Claude Code's next session uses anthropic · claude-test-1.");
 
     // MCP: a stdio server with a secret, chosen at launch.
-    x8ai.keys(&format!("{CTRL_G}u"));
-    x8ai.wait_for("None yet: n adds one.");
-    x8ai.keys("n");
-    x8ai.wait_until("the server form", |s| {
+    alike.keys(&format!("{CTRL_G}u"));
+    alike.wait_for("None yet: n adds one.");
+    alike.keys("n");
+    alike.wait_until("the server form", |s| {
         s.contains("A new MCP server") && s.contains("enter save")
     });
-    x8ai.keys("Echo\t\t");
-    x8ai.keys(&bin.join("echo-mcp").display().to_string());
-    x8ai.keys("\t\tTOKEN\r");
-    x8ai.wait_for("Echo is saved. s saves its secret(s): TOKEN.");
-    x8ai.keys("s");
-    x8ai.wait_until("the secret form", |s| {
+    alike.keys("Echo\t\t");
+    alike.keys(&bin.join("echo-mcp").display().to_string());
+    alike.keys("\t\tTOKEN\r");
+    alike.wait_for("Echo is saved. s saves its secret(s): TOKEN.");
+    alike.keys("s");
+    alike.wait_until("the secret form", |s| {
         s.contains("Echo: TOKEN") && s.contains("enter save")
     });
-    x8ai.keys("tok-123\r");
-    x8ai.wait_for("TOKEN is saved in your Keychain.");
-    x8ai.wait_for("Echo  ready · stdio");
-    x8ai.keys("l");
-    x8ai.wait_until("which agent", |s| {
+    alike.keys("tok-123\r");
+    alike.wait_for("TOKEN is saved in your Keychain.");
+    alike.wait_for("Echo  ready · stdio");
+    alike.keys("l");
+    alike.wait_until("which agent", |s| {
         s.contains("For which agent's next launch?") && s.contains("enter choose")
     });
-    x8ai.keys("\r");
-    x8ai.wait_for("Claude Code's next session gets the MCP server echo.");
+    alike.keys("\r");
+    alike.wait_for("Claude Code's next session gets the MCP server echo.");
 
     // A skill, written in the Catalog, found with its filter, chosen at launch.
-    x8ai.keys(&format!("{CTRL_G}k"));
-    x8ai.wait_for(" CATALOG");
-    x8ai.keys("n");
-    x8ai.wait_until("the skill form", |s| {
+    alike.keys(&format!("{CTRL_G}k"));
+    alike.wait_for(" CATALOG");
+    alike.keys("n");
+    alike.wait_until("the skill form", |s| {
         s.contains("A new skill") && s.contains("enter save")
     });
-    x8ai.keys("Zebra rule\tWrite a failing test first. ZEBRA\r");
-    x8ai.wait_for("The skill Zebra rule is saved.");
-    x8ai.keys("/zebra\r");
-    x8ai.wait_for("/zebra");
-    x8ai.keys("\r");
-    x8ai.wait_for("Claude Code's next session gets the skill zebra-rule.");
+    alike.keys("Zebra rule\tWrite a failing test first. ZEBRA\r");
+    alike.wait_for("The skill Zebra rule is saved.");
+    alike.keys("/zebra\r");
+    alike.wait_for("/zebra");
+    alike.keys("\r");
+    alike.wait_for("Claude Code's next session gets the skill zebra-rule.");
 
     // The launch: everything chosen, asked about once, and given to the agent.
-    x8ai.keys(&format!("{CTRL_G}a"));
-    x8ai.wait_for("→ claude-test-1 · 1 MCP · 1 skill");
-    x8ai.keys("g\r");
-    x8ai.wait_until("trust asked", |s| {
+    alike.keys(&format!("{CTRL_G}a"));
+    alike.wait_for("→ claude-test-1 · 1 MCP · 1 skill");
+    alike.keys("g\r");
+    alike.wait_until("trust asked", |s| {
         s.contains("Trust “proj”?") && s.contains("y trust")
     });
-    x8ai.keys("y");
-    let screen = x8ai.wait_until("the approval", |s| s.contains("y allow"));
+    alike.keys("y");
+    let screen = alike.wait_until("the approval", |s| s.contains("y allow"));
     assert!(
         screen.contains("Model: claude-test-1 from Anthropic"),
         "{screen}"
     );
     assert!(screen.contains("MCP server Echo (stdio)"), "{screen}");
     assert!(screen.contains("Skills: Zebra rule"), "{screen}");
-    x8ai.keys("y");
-    let screen = x8ai.wait_for("FAKE-CLAUDE-DONE");
+    alike.keys("y");
+    let screen = alike.wait_for("FAKE-CLAUDE-DONE");
     assert!(screen.contains("MODEL:claude-test-1"), "{screen}");
     assert!(screen.contains("KEY:set"), "{screen}");
     assert!(screen.contains("SKILL:zebra"), "{screen}");
     assert!(screen.contains("MCP:ECHO:ping:token=tok-123"), "{screen}");
 
-    x8ai.keys(&format!("{CTRL_G}q"));
-    x8ai.wait_until("quit asked", |s| s.contains("y quit"));
-    x8ai.keys("y");
-    assert_eq!(x8ai.wait_for_exit().code, 0);
+    alike.keys(&format!("{CTRL_G}q"));
+    alike.wait_until("quit asked", |s| s.contains("y quit"));
+    alike.keys("y");
+    assert_eq!(alike.wait_for_exit().code, 0);
     // Its MCP sockets go with it.
     assert!(!sockets.path().join("s").exists());
 }

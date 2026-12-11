@@ -1,4 +1,4 @@
-//! What `x8ai` keeps beyond spaces, through the app's own files and the
+//! What `alike` keeps beyond spaces, through the app's own files and the
 //! Keychain, so both share it: model providers and their API keys
 //! (docs/models.md), MCP servers and their secrets (docs/mcp.md), and skills
 //! (docs/catalog.md). Each is read when needed and written straight back, as
@@ -11,19 +11,19 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use x8ai_agents::adapter;
-use x8ai_core::agent::AgentDefinition;
-use x8ai_core::mcp::{
+use alike_agents::adapter;
+use alike_core::agent::AgentDefinition;
+use alike_core::mcp::{
     McpAgentSupport, McpEnvSource, McpScopeKind, McpSecretStatus, McpServer, McpServerInput,
     McpServerStatus,
 };
-use x8ai_core::model::{CredentialState, ModelProviderDefinition, ProviderAuth, ProviderStatus};
-use x8ai_core::skill::{Skill, SkillInput, SkillStatus};
-use x8ai_mcp::{Approvals, Limits, McpRuntime, Registry, prepare, secret_account};
-use x8ai_providers::Settings;
-use x8ai_providers::ollama::{self, Detection};
-use x8ai_secrets::{Cached, Keychain, SecretStore, SecretValue};
-use x8ai_skills::SkillRegistry;
+use alike_core::model::{CredentialState, ModelProviderDefinition, ProviderAuth, ProviderStatus};
+use alike_core::skill::{Skill, SkillInput, SkillStatus};
+use alike_mcp::{Approvals, Limits, McpRuntime, Registry, prepare, secret_account};
+use alike_providers::Settings;
+use alike_providers::ollama::{self, Detection};
+use alike_secrets::{Cached, Keychain, SecretStore, SecretValue};
+use alike_skills::SkillRegistry;
 
 const PROVIDERS_FILE: &str = "providers.json";
 const MCP_FILE: &str = "mcp-servers.json";
@@ -38,7 +38,7 @@ pub struct Services {
     /// The last look for local models (Ollama); `None` until the user asks.
     local: Option<Detection>,
     /// The MCP servers of running agent sessions, behind sockets of this
-    /// `x8ai` alone (see [`mcp_sockets`]).
+    /// `alike` alone (see [`mcp_sockets`]).
     pub mcp: Arc<McpRuntime>,
     /// The folder of those sockets, removed on quitting.
     sockets: PathBuf,
@@ -50,14 +50,14 @@ impl Services {
         let sockets = mcp_sockets(home);
         Self {
             data_dir,
-            providers: x8ai_providers::builtin(),
+            providers: alike_providers::builtin(),
             provider_secrets: secret_store(
-                x8ai_providers::KEYCHAIN_SERVICE,
-                x8ai_providers::KEYCHAIN_LABEL,
+                alike_providers::KEYCHAIN_SERVICE,
+                alike_providers::KEYCHAIN_LABEL,
             ),
             mcp_secrets: secret_store(
-                x8ai_mcp::environment::KEYCHAIN_SERVICE,
-                x8ai_mcp::environment::KEYCHAIN_LABEL,
+                alike_mcp::environment::KEYCHAIN_SERVICE,
+                alike_mcp::environment::KEYCHAIN_LABEL,
             ),
             local: None,
             mcp: Arc::new(McpRuntime::new(sockets.clone(), Limits::default())),
@@ -122,7 +122,7 @@ impl Services {
         self.providers
             .iter()
             .map(|provider| {
-                x8ai_providers::status(
+                alike_providers::status(
                     provider,
                     self.credential_state(provider),
                     self.local.as_ref(),
@@ -435,24 +435,24 @@ impl Services {
         self.skill_registry().remove(id).map_err(|e| e.to_string())
     }
 
-    /// Stops every MCP server and removes this `x8ai`'s sockets.
+    /// Stops every MCP server and removes this `alike`'s sockets.
     pub fn shut_down(&self) {
         self.mcp.stop_all();
         let _ = std::fs::remove_dir_all(&self.sockets);
     }
 }
 
-/// Where this `x8ai`'s MCP sockets go: `~/.x8ai/mcp-<pid>`, beside the app's
-/// `~/.x8ai/mcp`, so it never removes the app's sockets, or another `x8ai`'s,
-/// as stale; folders of an `x8ai` that is gone are removed. Kept short: a
+/// Where this `alike`'s MCP sockets go: `~/.alike/mcp-<pid>`, beside the app's
+/// `~/.alike/mcp`, so it never removes the app's sockets, or another `alike`'s,
+/// as stale; folders of an `alike` that is gone are removed. Kept short: a
 /// socket's path has at most 104 bytes on macOS. A debug build can be given
-/// another folder (`X8AI_TEST_MCP_SOCKETS`), for tests whose home is long.
+/// another folder (`ALIKE_TEST_MCP_SOCKETS`), for tests whose home is long.
 fn mcp_sockets(home: &Path) -> PathBuf {
     #[cfg(debug_assertions)]
-    if let Some(dir) = std::env::var_os("X8AI_TEST_MCP_SOCKETS") {
+    if let Some(dir) = std::env::var_os("ALIKE_TEST_MCP_SOCKETS") {
         return PathBuf::from(dir);
     }
-    let parent = home.join(".x8ai");
+    let parent = home.join(".alike");
     if let Ok(entries) = std::fs::read_dir(&parent) {
         for entry in entries.flatten() {
             let gone = entry
@@ -473,11 +473,11 @@ fn mcp_sockets(home: &Path) -> PathBuf {
 }
 
 /// The Keychain under `service`, asked at most once per run for each item.
-/// A debug build can be pointed at a file instead (`X8AI_TEST_SECRETS`), for
+/// A debug build can be pointed at a file instead (`ALIKE_TEST_SECRETS`), for
 /// tests, which must never touch the user's Keychain; a release build cannot.
 fn secret_store(service: &str, label: &str) -> Box<dyn SecretStore> {
     #[cfg(debug_assertions)]
-    if let Some(file) = std::env::var_os("X8AI_TEST_SECRETS") {
+    if let Some(file) = std::env::var_os("ALIKE_TEST_SECRETS") {
         return Box::new(test_store::FileStore::new(PathBuf::from(file), service));
     }
     Box::new(Cached::new(Box::new(Keychain::new(service, label))))
@@ -490,7 +490,7 @@ mod test_store {
     use std::collections::BTreeMap;
     use std::path::PathBuf;
 
-    use x8ai_secrets::{Error, SecretStore, SecretValue};
+    use alike_secrets::{Error, SecretStore, SecretValue};
 
     pub struct FileStore {
         file: PathBuf,

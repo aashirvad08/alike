@@ -1,5 +1,5 @@
 [package]
-name = "x8ai-git"
+name = "alike-git"
 description = "Just enough Git for isolated agent workspaces: repository facts, worktrees and changes, through the user's git. No Tauri."
 version.workspace = true
 edition.workspace = true

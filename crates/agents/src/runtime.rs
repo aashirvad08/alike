@@ -11,7 +11,7 @@
 //! 3. [`AgentRuntime::run`] runs an [`Authorized`] launch for an agent session on a
 //!    new PTY session in the shared session registry, so an agent is a terminal
 //!    session like any other: the same PTY, input, resize, flow control, hangup
-//!    and cleanup (`x8ai-pty`).
+//!    and cleanup (`alike-pty`).
 //!
 //! An *agent session* (docs/multi-agent.md) is where an agent works, a worktree of
 //! its own or the workspace itself, and the agent running there. It outlives the
@@ -24,14 +24,14 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use x8ai_core::agent::{AgentDefinition, AgentSessionId, SessionConfiguration};
-use x8ai_core::id::IntegrationId;
-use x8ai_core::launch::EnvValue;
-use x8ai_core::model::ModelSelection;
-use x8ai_core::skill::SkillRef;
-use x8ai_core::terminal::{SessionId, TerminalExit, TerminalSize};
-use x8ai_pty::{Environment, Program, Session, SessionEvents, Sessions};
-use x8ai_workspace::{Approval, ApprovalStore, ApprovedProvider, TrustStore};
+use alike_core::agent::{AgentDefinition, AgentSessionId, SessionConfiguration};
+use alike_core::id::IntegrationId;
+use alike_core::launch::EnvValue;
+use alike_core::model::ModelSelection;
+use alike_core::skill::SkillRef;
+use alike_core::terminal::{SessionId, TerminalExit, TerminalSize};
+use alike_pty::{Environment, Program, Session, SessionEvents, Sessions};
+use alike_workspace::{Approval, ApprovalStore, ApprovedProvider, TrustStore};
 
 use crate::adapter::{names, shell_variables};
 use crate::discovery::find_executable;
@@ -132,7 +132,7 @@ pub enum Denied {
 /// environment as a terminal does. An agent the app launches is a session of
 /// its own, not a child of whatever started the app, so this one marker is not
 /// passed on. Everything else is, as before. (Every terminal leaves it out too,
-/// shells included: `x8ai_pty::CLAUDE_CODE_CHILD_SESSION`.)
+/// shells included: `alike_pty::CLAUDE_CODE_CHILD_SESSION`.)
 const CLAUDE_CODE_CHILD_SESSION: &str = "CLAUDE_CODE_CHILD_SESSION";
 
 /// Works out how `definition` would start in `workspace` with the user's login
@@ -263,7 +263,7 @@ pub enum RunError {
     AlreadyRunning,
     #[error("the agent is still running; stop it first")]
     StillRunning,
-    #[error("the agent is running in this session already, in another x8ai")]
+    #[error("the agent is running in this session already, in another instance of alike")]
     RunningElsewhere,
     #[error(
         "this folder is not a Git repository, so agents cannot get workspaces of their own; \
@@ -481,7 +481,7 @@ impl AgentRuntime {
             cwd: Some(record.cwd.clone()),
             env: Environment::Exactly(plan.env.clone()),
         };
-        // The worktree is this agent's while it runs, whichever x8ai runs it.
+        // The worktree is this agent's while it runs, whichever alike runs it.
         let held = match &record.worktree {
             Some(worktree) => Some(
                 hold(&worktree.path)

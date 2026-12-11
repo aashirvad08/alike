@@ -14,12 +14,12 @@
 
 use std::fmt;
 
-use x8ai_core::mcp::{McpEnvSource, McpServer};
-use x8ai_secrets::{SecretStore, SecretValue};
+use alike_core::mcp::{McpEnvSource, McpServer};
+use alike_secrets::{SecretStore, SecretValue};
 
 /// Groups the app's MCP secrets in the Keychain.
-pub const KEYCHAIN_SERVICE: &str = "com.x8ai.workspace.mcp";
-pub const KEYCHAIN_LABEL: &str = "x8ai Workspace MCP secret";
+pub const KEYCHAIN_SERVICE: &str = "com.alike.workspace.mcp";
+pub const KEYCHAIN_LABEL: &str = "alike MCP secret";
 
 /// Variables every server gets from the login environment, when set there.
 pub const BASE_VARIABLES: &[&str] = &[

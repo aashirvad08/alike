@@ -7,21 +7,21 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use x8ai_catalog::{
+use alike_catalog::{
     Facts, Metadata, agent_status, assemble, is_catalog_id, mcp_status, model_status,
     provider_status, skill_status,
 };
-use x8ai_core::agent::{AgentStatus, FeatureSupport};
-use x8ai_core::catalog::{
+use alike_core::agent::{AgentStatus, FeatureSupport};
+use alike_core::catalog::{
     CatalogDetails, CatalogItem, CatalogItemType, CatalogSource, CatalogStatus,
 };
-use x8ai_core::id::IntegrationId;
-use x8ai_core::mcp::{
+use alike_core::id::IntegrationId;
+use alike_core::mcp::{
     McpAgentSupport, McpEnvSource, McpEnvVar, McpScopeKind, McpServerInput, McpServerStatus,
     McpServerTransport,
 };
-use x8ai_core::model::{CredentialState, LocalAvailability, ProviderStatus};
-use x8ai_core::skill::SkillStatus;
+use alike_core::model::{CredentialState, LocalAvailability, ProviderStatus};
+use alike_core::skill::SkillStatus;
 
 /// A machine with `claude` on its PATH and nothing else.
 struct Machine {
@@ -46,11 +46,11 @@ fn machine() -> Machine {
 
 /// The agent runtime's own statuses.
 fn agents(m: &Machine) -> Vec<AgentStatus> {
-    let providers = x8ai_providers::builtin();
-    x8ai_agents::builtin()
+    let providers = alike_providers::builtin();
+    alike_agents::builtin()
         .iter()
         .map(|d| {
-            x8ai_agents::status(
+            alike_agents::status(
                 d,
                 &[("PATH".into(), m.path.clone())],
                 &m.root,
@@ -64,11 +64,11 @@ fn agents(m: &Machine) -> Vec<AgentStatus> {
 /// The provider registry's own statuses: a key saved for Anthropic only, and
 /// Ollama not looked for.
 fn providers() -> Vec<ProviderStatus> {
-    x8ai_providers::builtin()
+    alike_providers::builtin()
         .iter()
         .map(|p| {
             let credential = match (p.id.as_str(), &p.auth) {
-                (_, x8ai_core::model::ProviderAuth::None) => CredentialState::NotNeeded,
+                (_, alike_core::model::ProviderAuth::None) => CredentialState::NotNeeded,
                 ("anthropic", _) => CredentialState::InKeychain,
                 _ => CredentialState::Missing,
             };
@@ -77,14 +77,14 @@ fn providers() -> Vec<ProviderStatus> {
             } else {
                 Vec::new()
             };
-            x8ai_providers::status(p, credential, None, &custom)
+            alike_providers::status(p, credential, None, &custom)
         })
         .collect()
 }
 
 /// The MCP registry's own entries, as statuses.
 fn mcp(m: &Machine) -> Vec<McpServerStatus> {
-    let (mut registry, _) = x8ai_mcp::Registry::load(m.root.join("mcp-servers.json"));
+    let (mut registry, _) = alike_mcp::Registry::load(m.root.join("mcp-servers.json"));
     let github = registry
         .add(
             &McpServerInput {
@@ -129,7 +129,7 @@ fn mcp(m: &Machine) -> Vec<McpServerStatus> {
     vec![
         McpServerStatus {
             server: github,
-            secrets: vec![x8ai_core::mcp::McpSecretStatus {
+            secrets: vec![alike_core::mcp::McpSecretStatus {
                 name: "GITHUB_PERSONAL_ACCESS_TOKEN".into(),
                 state: CredentialState::Missing,
             }],
@@ -149,16 +149,16 @@ fn mcp(m: &Machine) -> Vec<McpServerStatus> {
 
 /// The skill registry's own skills, with the adapters' support.
 fn skills(m: &Machine) -> Vec<SkillStatus> {
-    let (registry, _) = x8ai_skills::SkillRegistry::load(m.root.join("skills.json"));
+    let (registry, _) = alike_skills::SkillRegistry::load(m.root.join("skills.json"));
     registry
         .skills()
         .into_iter()
         .map(|skill| SkillStatus {
             skill,
-            agents: x8ai_agents::builtin()
+            agents: alike_agents::builtin()
                 .iter()
                 .map(|a| {
-                    let support = x8ai_agents::adapter::skills_support(a.id.as_str());
+                    let support = alike_agents::adapter::skills_support(a.id.as_str());
                     McpAgentSupport {
                         agent: a.id.clone(),
                         supported: support.is_ok(),
@@ -488,7 +488,7 @@ fn skills_come_from_the_skill_registry() {
         (
             CatalogStatus::Installed,
             CatalogSource::Builtin,
-            Some("x8ai Workspace")
+            Some("alike")
         )
     );
     assert!(skill.capabilities.iter().any(|c| c.contains("Bash")));
@@ -569,13 +569,13 @@ fn the_catalog_cannot_run_install_fetch_unlock_trust_or_approve_anything() {
     // runtime, MCP runtime, Keychain, workspace stores (trust, approvals),
     // HTTP client or process crate.
     for forbidden in [
-        "x8ai-pty",
-        "x8ai-agents",
-        "x8ai-mcp",
-        "x8ai-secrets",
-        "x8ai-workspace",
-        "x8ai-providers",
-        "x8ai-skills",
+        "alike-pty",
+        "alike-agents",
+        "alike-mcp",
+        "alike-secrets",
+        "alike-workspace",
+        "alike-providers",
+        "alike-skills",
         "reqwest",
         "nix",
         "tauri",
@@ -597,7 +597,7 @@ fn the_catalog_cannot_run_install_fetch_unlock_trust_or_approve_anything() {
         "fs::write",
         "File::create",
         "OpenOptions",
-        "x8ai_secrets",
+        "alike_secrets",
         "Keychain::new",
         "SecretStore",
         "TrustStore",
@@ -621,7 +621,7 @@ fn the_catalog_cannot_run_install_fetch_unlock_trust_or_approve_anything() {
 
 #[test]
 fn metadata_comes_only_from_the_app_itself() {
-    use x8ai_catalog::{Builtin, MetadataSource};
+    use alike_catalog::{Builtin, MetadataSource};
     assert_eq!(Builtin.kind(), CatalogSource::Builtin);
     assert_eq!(Builtin.metadata().unwrap(), Metadata::builtin());
     // The seams for a signed remote catalog exist; nothing fills them.

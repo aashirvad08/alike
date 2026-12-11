@@ -5,10 +5,10 @@
 
 use std::path::Path;
 
+use alike_agents::{AgentSession, SessionState, adapter};
+use alike_core::agent::{AgentDefinition, AgentSessionId};
+use alike_core::terminal::TerminalSize;
 use serde_json::{Value, json};
-use x8ai_agents::{AgentSession, SessionState, adapter};
-use x8ai_core::agent::{AgentDefinition, AgentSessionId};
-use x8ai_core::terminal::TerminalSize;
 
 use super::App;
 use super::agent_panel::Run;
@@ -280,7 +280,7 @@ impl App {
         }
         if started >= MAX_STARTED {
             return Err(format!(
-                "you started {MAX_STARTED} workers, the most while x8ai runs"
+                "you started {MAX_STARTED} workers, the most while alike runs"
             ));
         }
         let (at, beside) = self
@@ -314,13 +314,13 @@ impl App {
             .map_err(|denied| denied.to_string())?;
         let trust = self.spaces.trust_store();
         let approvals = self.services.mcp_approvals();
-        x8ai_mcp::authorize(&root, &selection.prepared, &trust, &approvals)
+        alike_mcp::authorize(&root, &selection.prepared, &trust, &approvals)
             .map_err(|denied| denied.to_string())?;
-        // Never x8ai's own server: workers do not start workers.
+        // Never alike's own server: workers do not start workers.
         plan.mcp = selection.attached.clone();
         plan.skills = skills
             .iter()
-            .map(x8ai_core::skill::Skill::reference)
+            .map(alike_core::skill::Skill::reference)
             .collect();
         let session = self.agents.create(&plan)?;
         let made = self
@@ -452,7 +452,7 @@ impl App {
         };
         if !self.spaces.is_approved(&plan) {
             return Some(format!(
-                "{} isn't allowed in this folder with its launch choices; the user allows it in x8ai's Agents panel (Ctrl-g a)",
+                "{} isn't allowed in this folder with its launch choices; the user allows it in alike's Agents panel (Ctrl-g a)",
                 definition.name
             ));
         }
@@ -470,7 +470,7 @@ impl App {
             return Some(error);
         }
         let approvals = self.services.mcp_approvals();
-        let missing: Vec<String> = x8ai_mcp::unapproved(root, &selection.prepared, &approvals)
+        let missing: Vec<String> = alike_mcp::unapproved(root, &selection.prepared, &approvals)
             .iter()
             .map(|p| p.server.name.clone())
             .collect();

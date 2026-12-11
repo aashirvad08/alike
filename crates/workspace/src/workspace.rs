@@ -3,9 +3,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::UNIX_EPOCH;
 
+use alike_core::workspace::{DirEntry, EntryKind, FileContent, FileVersion, WorkspaceInfo};
 use cap_std::ambient_authority;
 use cap_std::fs::{Dir, Metadata, MetadataExt, OpenOptions, OpenOptionsExt};
-use x8ai_core::workspace::{DirEntry, EntryKind, FileContent, FileVersion, WorkspaceInfo};
 
 use crate::error::ConflictReason;
 use crate::{Error, path};
@@ -250,7 +250,7 @@ impl Workspace {
             .file_name()
             .map_or_else(Default::default, |n| n.to_string_lossy());
         let temp = rel.with_file_name(format!(
-            ".{name}.x8ai-save-{}-{}",
+            ".{name}.alike-save-{}-{}",
             std::process::id(),
             SAVES.fetch_add(1, Ordering::Relaxed)
         ));

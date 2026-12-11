@@ -144,8 +144,8 @@ impl SpaceStore {
         (Self { file, entries }, warning)
     }
 
-    /// Reads the file again: another x8ai may have changed it. Keeps what is
-    /// held when it cannot be read; returns the warning.
+    /// Reads the file again: another instance of alike may have changed it.
+    /// Keeps what is held when it cannot be read; returns the warning.
     pub fn reload(&mut self) -> Option<String> {
         let (read, warning) = Self::load(self.file.path.clone());
         if read.file.unreadable.is_none() {

@@ -6,10 +6,10 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use x8ai_core::id::IntegrationId;
-use x8ai_core::mcp::McpScopeKind;
-use x8ai_core::skill::{SkillInput, SkillScope, SkillSource};
-use x8ai_skills::{Error, Mismatch, SkillRegistry, attach, builtin, resolve};
+use alike_core::id::IntegrationId;
+use alike_core::mcp::McpScopeKind;
+use alike_core::skill::{SkillInput, SkillScope, SkillSource};
+use alike_skills::{Error, Mismatch, SkillRegistry, attach, builtin, resolve};
 
 fn input(name: &str, scope: McpScopeKind) -> SkillInput {
     SkillInput {

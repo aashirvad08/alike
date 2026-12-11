@@ -4,8 +4,8 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::sync::atomic::AtomicBool;
 
-use x8ai_core::workspace::{SearchMatch, SearchQuery};
-use x8ai_workspace::{SearchLimits, Workspace};
+use alike_core::workspace::{SearchMatch, SearchQuery};
+use alike_workspace::{SearchLimits, Workspace};
 
 struct Found {
     files: Vec<(String, Vec<SearchMatch>)>,

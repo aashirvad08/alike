@@ -96,7 +96,7 @@ pub struct Keychain {
 }
 
 impl Keychain {
-    /// `service` groups the app's items (`com.x8ai.workspace.providers`); `label`
+    /// `service` groups the app's items (`com.alike.workspace.providers`); `label`
     /// is what Keychain Access shows for them.
     pub fn new(service: &str, label: &str) -> Self {
         Self {
@@ -240,8 +240,8 @@ impl Cached {
     }
 
     /// The value kept, unless the store no longer has it or has another version
-    /// (another x8ai removed or replaced it), which forgets it. A store that
-    /// cannot say counts as having the one kept.
+    /// (another instance of alike removed or replaced it), which forgets it. A
+    /// store that cannot say counts as having the one kept.
     fn still_kept(&self, account: &str) -> Option<SecretValue> {
         let kept = self.kept().get(account).cloned()?;
         let changed = match self.store.version(account) {

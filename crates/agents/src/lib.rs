@@ -2,7 +2,7 @@
 //! workspace, safely. See `docs/agent-runtime.md`.
 //!
 //! The app does not implement an agent. An agent is an external program described
-//! by an [`AgentDefinition`](x8ai_core::agent::AgentDefinition); this crate finds
+//! by an [`AgentDefinition`](alike_core::agent::AgentDefinition); this crate finds
 //! it on the user's `PATH` ([`discovery`]), with the environment of the user's
 //! login shell ([`environment`]), and starts it on a PTY session once the
 //! workspace is trusted and the user approved the agent there ([`runtime`]). In a

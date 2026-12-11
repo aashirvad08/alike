@@ -4,9 +4,9 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use x8ai_core::id::IntegrationId;
-use x8ai_core::mcp::{McpScope, McpServer, McpServerTransport};
-use x8ai_workspace::TrustStore;
+use alike_core::id::IntegrationId;
+use alike_core::mcp::{McpScope, McpServer, McpServerTransport};
+use alike_workspace::TrustStore;
 
 use crate::approvals::{Approvals, Material, MaterialTransport};
 
@@ -52,9 +52,9 @@ pub fn still_attached<'r>(
     let mut kept = Vec::new();
     let mut skipped = Vec::new();
     for id in attached {
-        // x8ai's own server is not the registry's: whoever runs the session
+        // alike's own server is not the registry's: whoever runs the session
         // gives it, or runs it without (ADR 0026).
-        if id.as_str() == x8ai_core::mcp::WORKERS_SERVER {
+        if id.as_str() == alike_core::mcp::WORKERS_SERVER {
             continue;
         }
         match servers.iter().find(|s| s.id == *id) {

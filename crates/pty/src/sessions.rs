@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use x8ai_core::terminal::{SessionId, TerminalSize};
+use alike_core::terminal::{SessionId, TerminalSize};
 
 use crate::command::Program;
 use crate::session::{Error, Session, SessionEvents};

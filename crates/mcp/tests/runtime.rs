@@ -1,5 +1,5 @@
 //! Session-owned stdio MCP servers, with real processes: the test server
-//! (`fixtures/echo-server.sh`) behind the real bridge (`x8ai-mcp-bridge`), which
+//! (`fixtures/echo-server.sh`) behind the real bridge (`alike-mcp-bridge`), which
 //! plays the part of what the agent starts. The test process is the "agent".
 
 use std::fs;
@@ -10,19 +10,19 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
-use x8ai_core::id::IntegrationId;
-use x8ai_core::mcp::{
+use alike_core::id::IntegrationId;
+use alike_core::mcp::{
     McpEnvSource, McpEnvVar, McpScope, McpServer, McpServerState, McpServerTransport,
     WORKERS_SERVER,
 };
-use x8ai_mcp::builtin::{Tool, Tools};
-use x8ai_mcp::runtime::RuntimeError;
-use x8ai_mcp::{
+use alike_mcp::builtin::{Tool, Tools};
+use alike_mcp::runtime::RuntimeError;
+use alike_mcp::{
     Approvals, BuiltIn, Denied, Launch, Limits, McpRuntime, Prepared, authorize, environment,
     prepare, secret_account,
 };
-use x8ai_secrets::{MemoryStore, SecretStore, SecretValue};
-use x8ai_workspace::TrustStore;
+use alike_secrets::{MemoryStore, SecretStore, SecretValue};
+use alike_workspace::TrustStore;
 
 const SERVER: &str = include_str!("fixtures/echo-server.sh");
 const INITIALIZE: &str = r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}"#;
@@ -40,7 +40,12 @@ struct Fixture {
 }
 
 fn fixture() -> Fixture {
-    let temp = tempfile::tempdir().unwrap();
+    // In /tmp: under macOS's own temporary folder, the sockets' paths in
+    // `home/.alike/mcp` would be longer than the runtime allows.
+    let temp = tempfile::Builder::new()
+        .prefix("al")
+        .tempdir_in("/tmp")
+        .unwrap();
     let root = fs::canonicalize(temp.path()).unwrap();
     let (workspace, bin, out) = (root.join("project"), root.join("bin"), root.join("out"));
     for dir in [&workspace, &bin, &out] {
@@ -105,7 +110,7 @@ impl Fixture {
     }
 
     fn runtime(&self, limits: Limits) -> McpRuntime {
-        McpRuntime::new(self.root.join("home/.x8ai/mcp"), limits)
+        McpRuntime::new(self.root.join("home/.alike/mcp"), limits)
     }
 
     fn prepared(&mut self, servers: &[McpServer]) -> Vec<Prepared> {
@@ -114,7 +119,7 @@ impl Fixture {
             .iter()
             .map(|s| prepare(s, Some(&path)).unwrap())
             .collect();
-        let pairs: Vec<(&str, &x8ai_mcp::Material)> = prepared
+        let pairs: Vec<(&str, &alike_mcp::Material)> = prepared
             .iter()
             .map(|p| (p.server.id.as_str(), &p.material))
             .collect();
@@ -182,7 +187,7 @@ struct Client {
 }
 
 fn connect(socket: &Path) -> Client {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_x8ai-mcp-bridge"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_alike-mcp-bridge"))
         .arg(socket)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -299,7 +304,7 @@ fn a_server_starts_only_when_the_sessions_agent_connects() {
         .ask(INITIALIZE)
         .expect("an answer through the bridge");
     assert!(
-        answer.contains(r#""serverInfo":{"name":"x8ai-echo""#),
+        answer.contains(r#""serverInfo":{"name":"alike-echo""#),
         "{answer}"
     );
     assert!(client.ask(TOOLS).unwrap().contains(r#""name":"echo""#));
@@ -595,7 +600,7 @@ fn sessions_and_servers_are_isolated_and_quitting_leaves_nothing_running() {
     drop(runtime);
     assert!(gone_within(still[0], Duration::from_secs(5)));
     assert!(
-        fs::read_dir(f.root.join("home/.x8ai/mcp"))
+        fs::read_dir(f.root.join("home/.alike/mcp"))
             .unwrap()
             .next()
             .is_none()
@@ -621,7 +626,7 @@ fn only_exactly_what_was_approved_can_be_started() {
 #[test]
 fn a_new_runtime_starts_nothing_and_sweeps_what_a_crash_left() {
     let f = fixture();
-    let dir = f.root.join("home/.x8ai/mcp");
+    let dir = f.root.join("home/.alike/mcp");
     fs::create_dir_all(dir.join("7-deadbeef")).unwrap();
     fs::write(dir.join("7-deadbeef/0.sock"), "").unwrap();
     fs::create_dir_all(dir.join("not-ours")).unwrap();
@@ -743,7 +748,7 @@ fn connecting_twice_at_once_starts_one_server_which_stops_with_the_run() {
     }
 }
 
-/// `x8ai`'s own server, for the tests: one tool.
+/// `alike`'s own server, for the tests: one tool.
 struct Hello;
 
 impl Tools for Hello {
@@ -758,12 +763,12 @@ impl Tools for Hello {
         }]
     }
     fn call(&self, _name: &str, _arguments: &serde_json::Value) -> Result<String, String> {
-        Ok("hello from x8ai".to_owned())
+        Ok("hello from alike".to_owned())
     }
 }
 
 #[test]
-fn x8ai_s_own_server_answers_only_the_agent_and_only_once_allowed() {
+fn alike_s_own_server_answers_only_the_agent_and_only_once_allowed() {
     let mut f = fixture();
     let runtime = f.runtime(Limits {
         owner_wait: Duration::from_millis(300),
@@ -777,7 +782,7 @@ fn x8ai_s_own_server_answers_only_the_agent_and_only_once_allowed() {
             &f.workspace,
             &f.trust,
             &f.approvals,
-            "x8ai",
+            "alike",
             "9.9.9",
             Arc::new(Hello),
         )
@@ -814,14 +819,14 @@ fn x8ai_s_own_server_answers_only_the_agent_and_only_once_allowed() {
     let mut client = connect(&socket);
     let hello = client.ask(INITIALIZE).unwrap();
     assert!(
-        hello.contains(r#""serverInfo":{"name":"x8ai","version":"9.9.9"}"#),
+        hello.contains(r#""serverInfo":{"name":"alike","version":"9.9.9"}"#),
         "{hello}"
     );
     assert!(client.ask(TOOLS).unwrap().contains(r#""name":"hello""#));
     let call = client
         .ask(r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"hello"}}"#)
         .unwrap();
-    assert!(call.contains("hello from x8ai"), "{call}");
+    assert!(call.contains("hello from alike"), "{call}");
 
     // One connection at a time.
     let mut second = connect(&socket);

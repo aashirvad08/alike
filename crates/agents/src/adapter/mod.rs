@@ -1,7 +1,7 @@
 //! Agent adapters: how one agent is pointed at a provider and a model
 //! (docs/models.md, ADR 0015, ADR 0016).
 //!
-//! The provider layer (`x8ai-providers`) knows providers and models and nothing
+//! The provider layer (`alike-providers`) knows providers and models and nothing
 //! about agents. An adapter knows one agent: which providers it can use and
 //! through which of their endpoints, the documented variables and flags that
 //! configure it, and which variables of the user's shell would otherwise decide
@@ -33,15 +33,15 @@ mod opencode;
 use std::fmt;
 use std::path::PathBuf;
 
-use x8ai_core::agent::SessionConfiguration;
-use x8ai_core::id::IntegrationId;
-use x8ai_core::mcp::McpTransportKind;
-use x8ai_core::model::{
+use alike_core::agent::SessionConfiguration;
+use alike_core::id::IntegrationId;
+use alike_core::mcp::McpTransportKind;
+use alike_core::model::{
     CredentialState, MODEL_ID_RULE, ModelProviderDefinition, ModelSelection, ProviderAuth,
     ProviderEndpoint, is_model_id,
 };
-use x8ai_core::skill::SkillRef;
-use x8ai_secrets::SecretValue;
+use alike_core::skill::SkillRef;
+use alike_secrets::SecretValue;
 
 pub use claude_code::ClaudeCode;
 pub use codex::Codex;
@@ -119,13 +119,13 @@ pub struct AgentMcpServer {
 
 impl AgentMcpServer {
     /// The name the agent shows it under: prefixed, so it cannot collide with
-    /// servers in the agent's own configuration. `x8ai`'s own server is
-    /// `x8ai`, which no other gets (ADR 0026).
+    /// servers in the agent's own configuration. `alike`'s own server is
+    /// `alike`, which no other gets (ADR 0026).
     pub fn name(&self) -> String {
-        if self.id.as_str() == x8ai_core::mcp::WORKERS_SERVER {
-            return "x8ai".to_owned();
+        if self.id.as_str() == alike_core::mcp::WORKERS_SERVER {
+            return "alike".to_owned();
         }
-        format!("x8ai-{}", self.id)
+        format!("alike-{}", self.id)
     }
 }
 
@@ -271,7 +271,7 @@ pub fn first_prompt_support(agent: &str) -> Result<(), String> {
     adapter(agent)
         .and_then(|a| a.first_prompt("a task"))
         .map(|_| ())
-        .ok_or_else(|| "x8ai knows no documented way to give it a first prompt".to_owned())
+        .ok_or_else(|| "alike knows no documented way to give it a first prompt".to_owned())
 }
 
 /// Starts the agent of `plan` on `task`: its first prompt, as an argument
@@ -285,7 +285,7 @@ pub fn attach_first_prompt(mut plan: LaunchPlan, task: &str) -> Result<LaunchPla
     check_task(task).map_err(refused)?;
     let args = adapter(plan.agent.as_str())
         .and_then(|a| a.first_prompt(task))
-        .ok_or_else(|| refused("x8ai knows no documented way to give it one".to_owned()))?;
+        .ok_or_else(|| refused("alike knows no documented way to give it one".to_owned()))?;
     plan.extra_args.splice(0..0, args);
     Ok(plan)
 }
@@ -394,7 +394,7 @@ pub fn attach_skills(
         reason,
     })?;
     let mut text = String::from(
-        "The user attached these skills to this session in x8ai Workspace. Follow them \
+        "The user attached these skills to this session in alike. Follow them \
          together with your other instructions.\n",
     );
     for skill in skills {
@@ -554,7 +554,7 @@ fn app_configuration(
 /// The endpoint of `provider` that speaks one of `apis`, in the order given.
 fn endpoint_for<'p>(
     provider: &'p ModelProviderDefinition,
-    apis: &[x8ai_core::model::ProviderApi],
+    apis: &[alike_core::model::ProviderApi],
 ) -> Option<&'p ProviderEndpoint> {
     apis.iter()
         .find_map(|api| provider.endpoints.iter().find(|e| e.api == *api))

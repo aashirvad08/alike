@@ -29,14 +29,14 @@ pub const RESOLVE_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
 
 /// Carries the marker into the shell, so the script itself is a constant.
-const MARKER_VAR: &str = "X8AI_ENV_MARKER";
+const MARKER_VAR: &str = "ALIKE_ENV_MARKER";
 
 /// Prints the environment between a start and an end marker, so that anything the
 /// startup files print is ignored. The two differ from the marker value itself,
 /// which can appear inside the listing: dash exports `$_`, the last argument of
 /// the previous command, which here is the marker. The marker variable is left
 /// out of the listing too. Valid in sh (bash, dash), zsh and fish.
-const SCRIPT: &str = r#"printf '%s-start' "$X8AI_ENV_MARKER"; /usr/bin/env -0 -u X8AI_ENV_MARKER; printf '%s-end' "$X8AI_ENV_MARKER""#;
+const SCRIPT: &str = r#"printf '%s-start' "$ALIKE_ENV_MARKER"; /usr/bin/env -0 -u ALIKE_ENV_MARKER; printf '%s-end' "$ALIKE_ENV_MARKER""#;
 
 /// Variables that describe the resolving shell itself, not the user's setup.
 const SHELL_STATE: &[&str] = &["PWD", "OLDPWD", "SHLVL", "_", MARKER_VAR];
@@ -189,7 +189,7 @@ fn marker() -> String {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
-    format!("__x8ai_env_{}_{nanos}__", std::process::id())
+    format!("__alike_env_{}_{nanos}__", std::process::id())
 }
 
 /// The value of `name` in an environment.
@@ -232,8 +232,8 @@ mod tests {
     #[test]
     fn the_resolving_script_leaves_the_marker_out_of_the_listing() {
         // Its value is the marker, which would otherwise end the listing early.
-        assert!(SCRIPT.contains("env -0 -u X8AI_ENV_MARKER"));
-        assert_eq!(MARKER_VAR, "X8AI_ENV_MARKER");
+        assert!(SCRIPT.contains("env -0 -u ALIKE_ENV_MARKER"));
+        assert_eq!(MARKER_VAR, "ALIKE_ENV_MARKER");
     }
 
     #[test]

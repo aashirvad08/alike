@@ -6,7 +6,7 @@
 //! commands an install runs ([`Mac::install_commands`], [`install_script`]) and
 //! the zsh setup of a space's terminals ([`terminal_setup`], written to the
 //! space's own folder by [`terminal_env`]). It runs nothing: a host (the app,
-//! or `x8ai`) runs an install in a terminal the user watches, once they confirm
+//! or `alike`) runs an install in a terminal the user watches, once they confirm
 //! it, and starts each terminal with the setup.
 
 #![forbid(unsafe_code)]

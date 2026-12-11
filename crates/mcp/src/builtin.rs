@@ -1,4 +1,4 @@
-//! `x8ai`'s own MCP server (ADR 0026): answered in this process, on a socket
+//! `alike`'s own MCP server (ADR 0026): answered in this process, on a socket
 //! of the session's run, so no program is started for it. The tools are the
 //! host's (`Tools`); this is only MCP's JSON-RPC over stdio, one message per
 //! line: `initialize`, `ping`, `tools/list` and `tools/call`. Notifications are
@@ -186,7 +186,7 @@ mod tests {
     fn talk(lines: &[&str]) -> Vec<Value> {
         let input = lines.iter().map(|l| format!("{l}\n")).collect::<String>();
         let mut output = Vec::new();
-        serve(input.as_bytes(), &mut output, "x8ai", "1.2.3", &Echo);
+        serve(input.as_bytes(), &mut output, "alike", "1.2.3", &Echo);
         String::from_utf8(output)
             .unwrap()
             .lines()
@@ -208,7 +208,7 @@ mod tests {
         assert_eq!(hello["protocolVersion"], "2025-06-18");
         assert_eq!(
             hello["serverInfo"],
-            json!({ "name": "x8ai", "version": "1.2.3" })
+            json!({ "name": "alike", "version": "1.2.3" })
         );
         assert_eq!(hello["instructions"], "Echoes.");
         assert_eq!(hello["capabilities"]["tools"]["listChanged"], false);

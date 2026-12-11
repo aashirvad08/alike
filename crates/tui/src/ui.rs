@@ -15,7 +15,9 @@ use crate::app::{App, Dialog, Mode, Question, Screen};
 use crate::dialog::{FieldKind, Form, Picker};
 use crate::layout::Axis;
 use crate::listing::{Item, Tone};
-use crate::space::{Focus, Label, PanelLine, PanelRow, Sidebar, SpaceLayout, SpaceView, clip};
+use crate::space::{
+    Focus, HEADER_NAME, Label, PanelLine, PanelRow, Sidebar, SpaceLayout, SpaceView, clip,
+};
 use crate::theme::Theme;
 use crate::workers::Mark;
 
@@ -31,7 +33,7 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
     // The app's background and text, under everything.
     frame.render_widget(Block::new().style(base(theme)), area);
     if area.width < MIN_SIZE.0 || area.height < MIN_SIZE.1 {
-        let text = Paragraph::new("Make the window larger to use x8ai.").wrap(Wrap { trim: true });
+        let text = Paragraph::new("Make the window larger to use alike.").wrap(Wrap { trim: true });
         frame.render_widget(text, area);
         return;
     }
@@ -405,7 +407,7 @@ fn welcome(frame: &mut Frame<'_>, app: &App) {
     }
 }
 
-/// Under the command line: the folder `x8ai` was run in, which Enter opens,
+/// Under the command line: the folder `alike` was run in, which Enter opens,
 /// or else the space Esc goes back to.
 fn context(app: &App) -> Line<'static> {
     let theme = app.theme;
@@ -493,7 +495,7 @@ fn hints(app: &App, width: u16) -> Vec<Line<'static>> {
 }
 
 /// The bar at the bottom, as the app's: home and the dot of a running
-/// x8ai, `middle` (keys, or a message), and the space with its trust.
+/// alike, `middle` (keys, or a message), and the space with its trust.
 fn status_bar(frame: &mut Frame<'_>, app: &App, area: Rect, middle: Line<'static>) {
     let theme = app.theme;
     fill(
@@ -674,7 +676,7 @@ fn space(frame: &mut Frame<'_>, app: &App) {
     }
 }
 
-/// The tab bar: " x8ai <name>  1 zsh  2 main.rs  +            ~/code/app",
+/// The tab bar: " alike <name>  1 zsh  2 main.rs  +            ~/code/app",
 /// raised, the open tab on the app's background.
 fn header(frame: &mut Frame<'_>, app: &App, view: &SpaceView, layout: &SpaceLayout) {
     let theme = app.theme;
@@ -686,7 +688,7 @@ fn header(frame: &mut Frame<'_>, app: &App, view: &SpaceView, layout: &SpaceLayo
     );
     let prefix = Line::from(vec![
         Span::styled(
-            " x8ai ",
+            HEADER_NAME,
             Style::new()
                 .fg(theme.highlight())
                 .add_modifier(Modifier::BOLD),
@@ -888,7 +890,7 @@ fn agents_panel(frame: &mut Frame<'_>, app: &App, view: &SpaceView, area: Rect) 
                         )
                     }
                     PanelRow::Session(session) => {
-                        let dim = session.state != x8ai_agents::SessionState::Running;
+                        let dim = session.state != alike_agents::SessionState::Running;
                         match panel.marks.get(&session.id) {
                             // By its number, as its pane is titled, and how
                             // it is doing: the rest is its orchestrator's.
@@ -934,8 +936,8 @@ fn agents_panel(frame: &mut Frame<'_>, app: &App, view: &SpaceView, area: Rect) 
 }
 
 /// A session's state, in a word or two.
-fn session_state(session: &x8ai_agents::AgentSession) -> String {
-    use x8ai_agents::SessionState;
+fn session_state(session: &alike_agents::AgentSession) -> String {
+    use alike_agents::SessionState;
     match &session.state {
         SessionState::Running => "running".to_owned(),
         SessionState::NotRunning => "not running".to_owned(),
@@ -948,7 +950,7 @@ fn session_state(session: &x8ai_agents::AgentSession) -> String {
 
 /// A session's state, how many of its workers are listed under it, and when
 /// it started (its branch's time), short.
-fn session_detail(session: &x8ai_agents::AgentSession, workers: usize) -> String {
+fn session_detail(session: &alike_agents::AgentSession, workers: usize) -> String {
     let state = session_state(session);
     let crew = match workers {
         0 => String::new(),
@@ -1142,7 +1144,7 @@ fn help(frame: &mut Frame<'_>, app: &App) {
         ("e", "add-ons for this space's terminals"),
         ("s", "scroll back"),
         ("h", "the Welcome screen (the space keeps running)"),
-        ("d", "detach: x8ai keeps running in the background"),
+        ("d", "detach: alike keeps running in the background"),
         ("q", "quit, ending every shell and agent"),
         ("ctrl-g", "send ctrl-g to the program"),
     ];
@@ -1897,7 +1899,7 @@ mod tests {
             if question {
                 app.question = Some(Question {
                     ask: crate::app::Ask::Quit,
-                    title: "Quit x8ai?".to_owned(),
+                    title: "Quit alike?".to_owned(),
                     lines: vec!["Still running: a program with a long name.".to_owned(); 4],
                     yes: "quit",
                 });

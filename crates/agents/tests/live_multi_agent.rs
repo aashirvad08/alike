@@ -2,7 +2,7 @@
 //! worktree of its own. Not run by default:
 //!
 //! ```sh
-//! cargo test -p x8ai-agents --test live_multi_agent -- --ignored --nocapture
+//! cargo test -p alike-agents --test live_multi_agent -- --ignored --nocapture
 //! ```
 //!
 //! Everything is made in a temporary directory: the repository, the worktree root,
@@ -15,12 +15,12 @@ use std::process::Command;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use x8ai_agents::environment::{RESOLVE_TIMEOUT, resolve};
-use x8ai_agents::{AgentRuntime, Isolation, SessionState, authorize, builtin, plan};
-use x8ai_core::terminal::{TerminalExit, TerminalSize};
-use x8ai_git::Git;
-use x8ai_pty::{SessionEvents, Sessions, user_shell};
-use x8ai_workspace::{ApprovalStore, TrustStore};
+use alike_agents::environment::{RESOLVE_TIMEOUT, resolve};
+use alike_agents::{AgentRuntime, Isolation, SessionState, authorize, builtin, plan};
+use alike_core::terminal::{TerminalExit, TerminalSize};
+use alike_git::Git;
+use alike_pty::{SessionEvents, Sessions, user_shell};
+use alike_workspace::{ApprovalStore, TrustStore};
 
 const SIZE: TerminalSize = TerminalSize {
     cols: 120,
@@ -141,7 +141,7 @@ fn two_claude_code_sessions_work_in_separate_worktrees() {
     let plan = plan(&claude, &environment, &repo_dir).expect("Claude Code is installed");
     let git = Git::new(PathBuf::from("/usr/bin/git"), &environment);
     let repo = git.repository(&repo_dir).unwrap().unwrap();
-    let isolation = Isolation::new(base.join("home/.x8ai/worktrees"));
+    let isolation = Isolation::new(base.join("home/.alike/worktrees"));
 
     // Trust and approval first; no worktree before that.
     let (mut trust, _) = TrustStore::load(base.join("data/trusted.json"));

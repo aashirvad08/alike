@@ -1,30 +1,30 @@
-//! Workspace commands: the IPC face of `x8ai-workspace`.
+//! Workspace commands: the IPC face of `alike-workspace`.
 //!
 //! The webview cannot name a folder to open. A workspace is either chosen in the
 //! native folder picker, or reopened from the recent list, which holds only
 //! folders previously chosen that way. Opening one stops the agents that were
 //! running in the previous one. Trust is granted only through a native
 //! confirmation dialog, so the webview cannot grant it itself. Every other command
-//! takes workspace paths, which `x8ai-workspace` validates and resolves beneath
+//! takes workspace paths, which `alike-workspace` validates and resolves beneath
 //! the root.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use tauri::ipc::Channel;
-use tauri::{State, WebviewWindow};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
-use x8ai_agents::{Authorized, Denied, LaunchPlan};
-use x8ai_core::error::{CommandError, ErrorCode};
-use x8ai_core::workspace::{
+use alike_agents::{Authorized, Denied, LaunchPlan};
+use alike_core::error::{CommandError, ErrorCode};
+use alike_core::workspace::{
     DirEntry, FileContent, FileList, FileVersion, RecentWorkspace, SearchEvent, SearchQuery,
     WorkspaceEvent, WorkspaceInfo,
 };
-use x8ai_workspace::{
+use alike_workspace::{
     ApprovalStore, NEW_SPACE_NAME_RULE, NEW_SPACES_FOLDER, RecentWorkspaces, Removal, SearchLimits,
     Space, SpaceStore, TrustStore, Watcher, Workspace, new_space_name,
 };
+use tauri::ipc::Channel;
+use tauri::{State, WebviewWindow};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 use crate::agents::Agents;
 use crate::mcp::Mcp;
@@ -140,7 +140,7 @@ impl Workspaces {
         }
     }
 
-    /// The stores as their files are now: `x8ai` changes them too (ADR 0022), and
+    /// The stores as their files are now: `alike` changes them too (ADR 0022), and
     /// trust taken back there must not count, or come back, here.
     fn stores(&self) -> MutexGuard<'_, Option<Stores>> {
         let mut stores = lock(&self.stores);
@@ -208,13 +208,13 @@ impl Workspaces {
     }
 
     /// Allows the launch only if its workspace is trusted and it is approved there
-    /// (`x8ai_agents::authorize`).
+    /// (`alike_agents::authorize`).
     pub(crate) fn authorize<'a>(&self, plan: &'a LaunchPlan) -> Result<Authorized<'a>, Denied> {
         let stores = self.stores();
         let Some(stores) = stores.as_ref() else {
             return Err(Denied::Untrusted(plan.workspace.clone()));
         };
-        x8ai_agents::authorize(plan, &stores.trust, &stores.approvals)
+        alike_agents::authorize(plan, &stores.trust, &stores.approvals)
     }
 
     /// Records the user's approval of this launch in its workspace.
@@ -228,7 +228,7 @@ impl Workspaces {
 
     fn with_stores<T>(
         &self,
-        f: impl FnOnce(&mut Stores) -> Result<T, x8ai_workspace::Error>,
+        f: impl FnOnce(&mut Stores) -> Result<T, alike_workspace::Error>,
     ) -> Result<T, CommandError> {
         let mut stores = self.stores();
         let stores = stores.as_mut().ok_or_else(|| {
@@ -430,12 +430,12 @@ pub async fn workspace_open_recent(
         }
         // Gone, no longer a folder, or now a different folder: not worth keeping.
         Err(
-            error @ (x8ai_workspace::Error::NotFound(_)
-            | x8ai_workspace::Error::InvalidPath { .. }
-            | x8ai_workspace::Error::Moved { .. }),
+            error @ (alike_workspace::Error::NotFound(_)
+            | alike_workspace::Error::InvalidPath { .. }
+            | alike_workspace::Error::Moved { .. }),
         ) => {
             workspaces.with_stores(|s| s.recent.remove(&path))?;
-            let reason = if matches!(error, x8ai_workspace::Error::Moved { .. }) {
+            let reason = if matches!(error, alike_workspace::Error::Moved { .. }) {
                 error.to_string()
             } else {
                 format!("{root} no longer exists")
@@ -663,14 +663,14 @@ fn current(workspaces: &Workspaces) -> Result<Arc<Workspace>, CommandError> {
 /// large reads and writes never hold up the IPC runtime.
 async fn run<T: Send + 'static>(
     workspaces: &Workspaces,
-    operation: impl FnOnce(&Workspace) -> Result<T, x8ai_workspace::Error> + Send + 'static,
+    operation: impl FnOnce(&Workspace) -> Result<T, alike_workspace::Error> + Send + 'static,
 ) -> Result<T, CommandError> {
     let workspace = current(workspaces)?;
     blocking(move || operation(&workspace)).await
 }
 
 async fn blocking<T: Send + 'static>(
-    operation: impl FnOnce() -> Result<T, x8ai_workspace::Error> + Send + 'static,
+    operation: impl FnOnce() -> Result<T, alike_workspace::Error> + Send + 'static,
 ) -> Result<T, CommandError> {
     tauri::async_runtime::spawn_blocking(operation)
         .await
@@ -678,8 +678,8 @@ async fn blocking<T: Send + 'static>(
         .map_err(command_error)
 }
 
-pub(crate) fn command_error(error: x8ai_workspace::Error) -> CommandError {
-    use x8ai_workspace::Error;
+pub(crate) fn command_error(error: alike_workspace::Error) -> CommandError {
+    use alike_workspace::Error;
     let code = match &error {
         Error::InvalidPath { .. }
         | Error::NotText(_)
@@ -704,7 +704,7 @@ mod tests {
 
     #[test]
     fn the_picker_starts_where_cd_points_or_the_nearest_folder_above() {
-        let temp = std::env::temp_dir().join(format!("x8ai-picker-start-{}", std::process::id()));
+        let temp = std::env::temp_dir().join(format!("alike-picker-start-{}", std::process::id()));
         let home = temp.join("home");
         std::fs::create_dir_all(home.join("projects/app")).unwrap();
         let start = |s: &str| picker_start(s, &home);

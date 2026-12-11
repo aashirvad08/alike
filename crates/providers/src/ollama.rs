@@ -12,8 +12,8 @@ use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use alike_core::model::{LocalAvailability, is_model_id};
 use serde::Deserialize;
-use x8ai_core::model::{LocalAvailability, is_model_id};
 
 /// Where Ollama listens by default. The provider definition's endpoints point
 /// here too; a server moved elsewhere with `OLLAMA_HOST` is not found.

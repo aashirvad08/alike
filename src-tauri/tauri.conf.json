@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "x8ai Workspace",
-  "identifier": "com.x8ai.workspace",
+  "productName": "alike",
+  "identifier": "com.alike.workspace",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -12,7 +12,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "x8ai Workspace",
+        "title": "alike",
         "width": 1280,
         "height": 800,
         "minWidth": 800,

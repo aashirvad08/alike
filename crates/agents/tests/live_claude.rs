@@ -2,12 +2,12 @@
 //! Not run by default:
 //!
 //! ```sh
-//! cargo test -p x8ai-agents --test live_claude -- --ignored --nocapture
+//! cargo test -p alike-agents --test live_claude -- --ignored --nocapture
 //! ```
 //!
 //! It reads the user's real login environment, finds `claude` on its `PATH`,
 //! checks trust and approval with throwaway stores, starts Claude Code on a PTY in
-//! a scratch workspace (`X8AI_LIVE_WORKSPACE`, or a temporary folder), and checks
+//! a scratch workspace (`ALIKE_LIVE_WORKSPACE`, or a temporary folder), and checks
 //! its directory, environment and terminal. It never sends Claude a prompt: it
 //! only presses Ctrl+C, and closes and shuts down sessions. Claude Code may record
 //! the scratch folder in its own settings, as when run by hand.
@@ -17,11 +17,11 @@ use std::process::Command;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use x8ai_agents::environment::{RESOLVE_TIMEOUT, resolve, var};
-use x8ai_agents::{AgentRuntime, Denied, authorize, builtin, plan};
-use x8ai_core::terminal::{TerminalExit, TerminalSize};
-use x8ai_pty::{SessionEvents, Sessions, user_shell};
-use x8ai_workspace::{ApprovalStore, TrustStore};
+use alike_agents::environment::{RESOLVE_TIMEOUT, resolve, var};
+use alike_agents::{AgentRuntime, Denied, authorize, builtin, plan};
+use alike_core::terminal::{TerminalExit, TerminalSize};
+use alike_pty::{SessionEvents, Sessions, user_shell};
+use alike_workspace::{ApprovalStore, TrustStore};
 
 const SIZE: TerminalSize = TerminalSize {
     cols: 120,
@@ -198,7 +198,7 @@ fn claude_code_runs_through_the_runtime() {
     );
 
     let temp = tempfile::tempdir().unwrap();
-    let workspace = match std::env::var_os("X8AI_LIVE_WORKSPACE") {
+    let workspace = match std::env::var_os("ALIKE_LIVE_WORKSPACE") {
         Some(dir) => std::fs::canonicalize(dir).unwrap(),
         None => {
             let dir = temp.path().join("live-workspace");
@@ -288,7 +288,7 @@ fn claude_code_runs_through_the_runtime() {
         println!("env: {shown}");
     }
     assert!(env.contains(&"TERM=xterm-256color".to_owned()));
-    assert!(env.contains(&"TERM_PROGRAM=x8ai-workspace".to_owned()));
+    assert!(env.contains(&"TERM_PROGRAM=alike".to_owned()));
     assert!(!env.iter().any(|v| v.starts_with("TERM_SESSION_ID=")));
     assert_eq!(
         var(&plan.env, "PATH"),

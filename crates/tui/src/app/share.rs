@@ -6,8 +6,8 @@
 
 use std::path::{Path, PathBuf};
 
-use x8ai_core::mcp::{McpScope, McpScopeKind, McpServer, McpServerTransport};
-use x8ai_core::skill::{Skill, SkillInput, SkillScope};
+use alike_core::mcp::{McpScope, McpScopeKind, McpServer, McpServerTransport};
+use alike_core::skill::{Skill, SkillInput, SkillScope};
 
 use super::{App, Ask, Dialog, Draft, Question};
 use crate::dialog::{PickFor, PickOption, Picker};

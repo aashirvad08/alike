@@ -1,5 +1,5 @@
 //! What the user configured about providers that is not a secret: model ids they
-//! added. Credentials are never here; they are in the Keychain (`x8ai-secrets`).
+//! added. Credentials are never here; they are in the Keychain (`alike-secrets`).
 //!
 //! `providers.json` in the app's data directory, mode 0600, replaced atomically.
 //! A damaged file is set aside and the settings start empty.
@@ -10,8 +10,8 @@ use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
+use alike_core::model::{MODEL_ID_RULE, is_model_id};
 use serde::{Deserialize, Serialize};
-use x8ai_core::model::{MODEL_ID_RULE, is_model_id};
 
 /// Most model ids kept per provider.
 const MAX_MODELS: usize = 100;
@@ -95,8 +95,8 @@ impl Settings {
         )
     }
 
-    /// Reads the file again: another x8ai may have changed it. Keeps what is
-    /// held when it cannot be read; returns the warning.
+    /// Reads the file again: another instance of alike may have changed it.
+    /// Keeps what is held when it cannot be read; returns the warning.
     pub fn reload(&mut self) -> Option<String> {
         let (read, warning) = Self::load(self.file.clone());
         if read.unreadable.is_none() {

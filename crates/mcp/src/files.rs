@@ -30,7 +30,7 @@ pub(crate) fn write_private(source: &Source, bytes: &[u8]) -> std::io::Result<()
         fs::create_dir_all(dir)?;
         fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
     }
-    // Another x8ai may be writing it too.
+    // Another alike may be writing it too.
     let temp = file.with_extension(format!("json.tmp-{}", std::process::id()));
     let written = (|| {
         let mut out = fs::OpenOptions::new()

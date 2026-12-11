@@ -1,6 +1,6 @@
-//! `x8ai`'s own MCP server, the one that lets an agent start agents in panes
+//! `alike`'s own MCP server, the one that lets an agent start agents in panes
 //! beside it (ADR 0026). The MCP runtime answers it on the session's own socket
-//! (`x8ai_mcp::builtin`), so the session asking is known and no tool takes one.
+//! (`alike_mcp::builtin`), so the session asking is known and no tool takes one.
 //! Each call comes to the app's loop, which has the panes and sessions, and its
 //! answer goes back to the agent.
 
@@ -8,11 +8,11 @@ use std::collections::HashMap;
 use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant};
 
+use alike_core::agent::AgentSessionId;
+use alike_core::id::IntegrationId;
+use alike_core::mcp::WORKERS_SERVER;
+use alike_mcp::builtin::{Tool, Tools};
 use serde_json::{Value, json};
-use x8ai_core::agent::AgentSessionId;
-use x8ai_core::id::IntegrationId;
-use x8ai_core::mcp::WORKERS_SERVER;
-use x8ai_mcp::builtin::{Tool, Tools};
 
 use crate::app::Msg;
 
@@ -22,7 +22,7 @@ pub const VERSION: u32 = 1;
 /// Most workers one orchestrator has running at a time.
 pub const MAX_RUNNING: usize = 6;
 
-/// Most workers one orchestrator starts while `x8ai` runs.
+/// Most workers one orchestrator starts while `alike` runs.
 pub const MAX_STARTED: usize = 20;
 
 /// Longest label of a worker's pane, in characters.
@@ -43,10 +43,10 @@ pub const MAX_LINES: u64 = 200;
 pub const MAX_DIFF: usize = 40 * 1024;
 
 /// How long a running worker may print nothing and still be working. A debug
-/// build can be given another (`X8AI_TEST_QUIET_MS`), for tests.
+/// build can be given another (`ALIKE_TEST_QUIET_MS`), for tests.
 pub fn quiet() -> Duration {
     #[cfg(debug_assertions)]
-    if let Some(ms) = std::env::var("X8AI_TEST_QUIET_MS")
+    if let Some(ms) = std::env::var("ALIKE_TEST_QUIET_MS")
         .ok()
         .and_then(|v| v.parse().ok())
     {
@@ -59,7 +59,7 @@ pub fn quiet() -> Duration {
 /// worktree. Under the shortest time an agent waits for a tool (Codex: 60 s).
 const ANSWER_WAIT: Duration = Duration::from_secs(45);
 
-const INSTRUCTIONS: &str = "x8ai, the terminal workspace you run in, can start other coding agents \
+const INSTRUCTIONS: &str = "alike, the terminal workspace you run in, can start other coding agents \
 for you, each in a pane beside yours that the user watches. list_agents says which agents you may \
 start in this folder, and lists the workers you started. spawn_agent starts one on a task, in a \
 Git worktree of its own on a new branch. wait_for_agents waits for them to finish, read_agent \
@@ -201,7 +201,7 @@ impl Tools for WorkerTools {
                 name: "list_agents",
                 description: "The coding agents you may start in this folder, the reason each \
 other agent can't be started, and the workers you started, with their state and branch. The \
-user allows agents in x8ai's Agents panel.",
+user allows agents in alike's Agents panel.",
                 input_schema: json!({
                     "type": "object",
                     "properties": {},
@@ -213,7 +213,7 @@ user allows agents in x8ai's Agents panel.",
                 description: "Starts a coding agent on a task, in a pane beside yours that the \
 user watches. It works in a Git worktree of its own, on a new branch based on the commit the \
 user has checked out (not on your branch); merge or cherry-pick its branch with git when it is \
-done. It starts exactly as the user would start it from x8ai's Agents panel. Returns its worker \
+done. It starts exactly as the user would start it from alike's Agents panel. Returns its worker \
 number and branch.",
                 input_schema: json!({
                     "type": "object",
@@ -369,10 +369,10 @@ impl WorkerTools {
                 arguments: arguments.clone(),
                 reply,
             }))
-            .map_err(|_| "x8ai is ending".to_owned())?;
+            .map_err(|_| "alike is ending".to_owned())?;
         answer
             .recv_timeout(ANSWER_WAIT)
-            .map_err(|_| "x8ai did not answer in time".to_owned())?
+            .map_err(|_| "alike did not answer in time".to_owned())?
     }
 }
 

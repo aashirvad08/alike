@@ -2,7 +2,7 @@
 //! stdout to the server's socket, and exits when either side ends. It knows
 //! nothing about MCP and carries no configuration or secret: only a socket path.
 //! The desktop app runs as the bridge with `--mcp-bridge <socket>`; tests use the
-//! `x8ai-mcp-bridge` binary.
+//! `alike-mcp-bridge` binary.
 
 use std::ffi::OsString;
 use std::io::{Read, Write};
@@ -20,7 +20,7 @@ pub fn run(socket: &Path) -> i32 {
         Ok(stream) => stream,
         Err(error) => {
             eprintln!(
-                "x8ai MCP bridge: cannot reach the server at {}: {error}",
+                "alike MCP bridge: cannot reach the server at {}: {error}",
                 socket.display()
             );
             return 1;
@@ -64,7 +64,7 @@ pub fn run_with_args(mut args: impl Iterator<Item = OsString>) -> i32 {
     match (args.next(), args.next()) {
         (Some(socket), None) => run(Path::new(&socket)),
         _ => {
-            eprintln!("usage: x8ai-mcp-bridge <socket>");
+            eprintln!("usage: alike-mcp-bridge <socket>");
             2
         }
     }

@@ -6,15 +6,15 @@
 //! values come from. Any change to these is a different server that needs a new
 //! approval; its name, description, scope and enabled state are not (ADR 0017).
 //!
-//! `x8ai`'s own server, which runs no program, is allowed by its name and the
+//! `alike`'s own server, which runs no program, is allowed by its name and the
 //! version of what its tools may do (ADR 0026). Versions before it ignore that,
 //! and drop it when they save the file, which only means asking again.
 
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use alike_core::mcp::McpEnvVar;
 use serde::{Deserialize, Serialize};
-use x8ai_core::mcp::McpEnvVar;
 
 use crate::files::{Source, read_json, write_private};
 
@@ -48,7 +48,7 @@ struct Approved {
     at: u64,
 }
 
-/// `x8ai`'s own server, allowed.
+/// `alike`'s own server, allowed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct BuiltIn {
@@ -100,8 +100,8 @@ impl Approvals {
         (Self { file, entries }, warning)
     }
 
-    /// Reads the file again: another x8ai may have changed it. Keeps what is
-    /// held when it cannot be read; returns the warning.
+    /// Reads the file again: another instance of alike may have changed it.
+    /// Keeps what is held when it cannot be read; returns the warning.
     pub fn reload(&mut self) -> Option<String> {
         let (read, warning) = Self::load(self.file.path.clone());
         if read.file.unreadable.is_none() {
@@ -128,7 +128,7 @@ impl Approvals {
             .any(|e| e.root == root && e.servers.iter().any(|a| a.server == server))
     }
 
-    /// Whether `x8ai`'s own server `server` is allowed in `root`, as it is in
+    /// Whether `alike`'s own server `server` is allowed in `root`, as it is in
     /// `version`.
     pub fn is_built_in_approved(&self, root: &Path, server: &str, version: u32) -> bool {
         self.entries.iter().any(|e| {
@@ -139,7 +139,7 @@ impl Approvals {
         })
     }
 
-    /// Allows `x8ai`'s own server `server`, as it is in `version`, in `root`.
+    /// Allows `alike`'s own server `server`, as it is in `version`, in `root`.
     pub fn approve_built_in(
         &mut self,
         root: &Path,
