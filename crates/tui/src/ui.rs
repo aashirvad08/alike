@@ -17,6 +17,7 @@ use crate::layout::Axis;
 use crate::listing::{Item, Tone};
 use crate::space::{Focus, Label, PanelLine, PanelRow, Sidebar, SpaceLayout, SpaceView, clip};
 use crate::theme::Theme;
+use crate::workers::Mark;
 
 /// The Welcome's column is at most this wide, as the app's.
 const WELCOME_WIDTH: u16 = 84;
@@ -871,6 +872,7 @@ fn agents_panel(frame: &mut Frame<'_>, app: &App, view: &SpaceView, area: Rect) 
                 )
             }
             PanelLine::Row(index) => {
+                let mut indent = "   ";
                 let (name, detail, dim) = match &panel.rows[index] {
                     PanelRow::Agent(agent) => {
                         let detail = match (&agent.program, agent.approved) {
@@ -885,13 +887,34 @@ fn agents_panel(frame: &mut Frame<'_>, app: &App, view: &SpaceView, area: Rect) 
                             agent.program.is_err(),
                         )
                     }
-                    PanelRow::Session(session) => (
-                        session.name.clone(),
-                        session_detail(session),
-                        session.state != x8ai_agents::SessionState::Running,
-                    ),
+                    PanelRow::Session(session) => {
+                        let dim = session.state != x8ai_agents::SessionState::Running;
+                        match panel.marks.get(&session.id) {
+                            // By its number, as its pane is titled, and how
+                            // it is doing: the rest is its orchestrator's.
+                            Some(Mark::Worker {
+                                number,
+                                label,
+                                under,
+                            }) => {
+                                if *under {
+                                    indent = "     ";
+                                }
+                                let name = if label.is_empty() {
+                                    format!("{number} · {}", session.name)
+                                } else {
+                                    format!("{number} · {} · {label}", session.name)
+                                };
+                                (name, session_state(session), dim)
+                            }
+                            Some(Mark::Orchestrator(workers)) => {
+                                (session.name.clone(), session_detail(session, *workers), dim)
+                            }
+                            None => (session.name.clone(), session_detail(session, 0), dim),
+                        }
+                    }
                 };
-                let text = format!("   {name}  {detail}");
+                let text = format!("{indent}{name}  {detail}");
                 let text = clip(&text, width);
                 let pad = width.saturating_sub(text.width());
                 let mut style = if dim { muted(theme) } else { Style::new() };
@@ -910,16 +933,27 @@ fn agents_panel(frame: &mut Frame<'_>, app: &App, view: &SpaceView, area: Rect) 
     frame.render_widget(Paragraph::new(lines), inner);
 }
 
-/// A session's state and when it started (its branch's time), short.
-fn session_detail(session: &x8ai_agents::AgentSession) -> String {
+/// A session's state, in a word or two.
+fn session_state(session: &x8ai_agents::AgentSession) -> String {
     use x8ai_agents::SessionState;
-    let state = match &session.state {
+    match &session.state {
         SessionState::Running => "running".to_owned(),
         SessionState::NotRunning => "not running".to_owned(),
         SessionState::Exited(exit) if exit.signal.is_some() => "stopped".to_owned(),
         SessionState::Exited(exit) if exit.code == 0 => "ended".to_owned(),
         SessionState::Exited(exit) => format!("exited {}", exit.code),
         SessionState::Failed(_) => "failed".to_owned(),
+    }
+}
+
+/// A session's state, how many of its workers are listed under it, and when
+/// it started (its branch's time), short.
+fn session_detail(session: &x8ai_agents::AgentSession, workers: usize) -> String {
+    let state = session_state(session);
+    let crew = match workers {
+        0 => String::new(),
+        1 => " · 1 worker".to_owned(),
+        n => format!(" · {n} workers"),
     };
     let when = session
         .worktree
@@ -935,7 +969,7 @@ fn session_detail(session: &x8ai_agents::AgentSession) -> String {
         .model
         .as_ref()
         .map_or_else(String::new, |m| format!(" · {}", m.model));
-    format!("{state}{when}{model}")
+    format!("{state}{crew}{when}{model}")
 }
 
 /// The middle of a space's status bar: what was said, else the keys that

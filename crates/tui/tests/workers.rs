@@ -288,6 +288,22 @@ fn an_orchestrator_starts_workers_beside_it_each_on_its_task() {
     assert!(second_row > first_row, "{screen}");
     // The keys stay with the orchestrator: its tab is labelled by its pane.
     assert!(screen.contains("2 Claude Code"), "{screen}");
+
+    // The Agents panel lists them under it, by number, as their panes are
+    // titled.
+    let (lead_col, lead_row) = x8ai.find("Claude Code  running · 2 workers").unwrap();
+    let (first_col, first_row) = x8ai.find("1 · Claude Code · parser  running").unwrap();
+    let (second_col, second_row) = x8ai.find("2 · Claude Code  running").unwrap();
+    assert_eq!(
+        (first_row, second_row),
+        (lead_row + 1, lead_row + 2),
+        "{screen}"
+    );
+    assert_eq!(
+        (first_col, second_col),
+        (lead_col + 2, lead_col + 2),
+        "{screen}"
+    );
     quit(trial);
 }
 
@@ -339,8 +355,16 @@ fn six_workers_run_at_most_and_those_with_no_room_beside_go_in_a_tab() {
     );
     assert!(x8ai.find("6 · claude-code").is_none(), "{screen}");
 
-    // The sixth below the fifth, in that tab.
-    x8ai.keys(&format!("{CTRL_G}3"));
+    // All six listed under it in the Agents panel. Enter on the sixth opens
+    // its tab: it is below the fifth there.
+    assert!(
+        screen.contains("Claude Code  running · 6 workers"),
+        "{screen}"
+    );
+    assert!(screen.contains("6 · Claude Code  running"), "{screen}");
+    x8ai.keys(&format!("{CTRL_G}a"));
+    x8ai.wait_for("w workers");
+    x8ai.keys("G\r");
     let screen = x8ai.wait_for("WORKER-TASK:Task 6");
     let (_, fifth_row) = x8ai.find("─ 5 · claude-code").unwrap();
     let (_, sixth_row) = x8ai.find("─ 6 · claude-code").unwrap();

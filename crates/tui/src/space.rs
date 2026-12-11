@@ -156,6 +156,8 @@ pub struct AgentsPanel {
     pub isolated: Option<Isolated>,
     /// What each agent's next launch gets, in a few words, by agent id.
     pub drafts: std::collections::HashMap<String, String>,
+    /// The sessions in an orchestrator's crew, its workers listed under it.
+    pub marks: std::collections::HashMap<AgentSessionId, crate::workers::Mark>,
 }
 
 /// A line of the Agents panel, top to bottom.

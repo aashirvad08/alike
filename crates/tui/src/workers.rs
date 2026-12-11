@@ -4,6 +4,7 @@
 //! Each call comes to the app's loop, which has the panes and sessions, and its
 //! answer goes back to the agent.
 
+use std::collections::HashMap;
 use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant};
 
@@ -79,6 +80,72 @@ pub struct Worker {
 #[derive(Default)]
 pub struct Crew {
     pub workers: Vec<Worker>,
+}
+
+/// What the Agents panel says of a session among an orchestrator's workers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Mark {
+    /// It started workers, this many of them listed under it.
+    Orchestrator(usize),
+    /// Worker `number` of an orchestrator, `under` it when that is listed too.
+    Worker {
+        number: usize,
+        label: String,
+        under: bool,
+    },
+}
+
+/// The order the Agents panel lists `sessions` in, as indexes into it: each
+/// orchestrator's workers right under it, in the order it started them, and
+/// every other session where it was. With the mark of each one in a crew.
+pub fn by_crew(
+    sessions: &[AgentSessionId],
+    crews: &HashMap<AgentSessionId, Crew>,
+) -> (Vec<usize>, HashMap<AgentSessionId, Mark>) {
+    let at: HashMap<AgentSessionId, usize> = sessions
+        .iter()
+        .enumerate()
+        .map(|(i, &id)| (id, i))
+        .collect();
+    let lead: HashMap<AgentSessionId, (AgentSessionId, &Worker)> = crews
+        .iter()
+        .flat_map(|(&lead, crew)| crew.workers.iter().map(move |w| (w.session, (lead, w))))
+        .collect();
+    let mut order = Vec::with_capacity(sessions.len());
+    let mut marks = HashMap::new();
+    for (i, id) in sessions.iter().enumerate() {
+        match lead.get(id) {
+            // Listed under its orchestrator, below.
+            Some((by, _)) if at.contains_key(by) => continue,
+            Some((_, worker)) => {
+                marks.insert(*id, worker_mark(worker, false));
+            }
+            None => {}
+        }
+        order.push(i);
+        let Some(crew) = crews.get(id) else {
+            continue;
+        };
+        let before = order.len();
+        for worker in &crew.workers {
+            if let Some(&w) = at.get(&worker.session) {
+                order.push(w);
+                marks.insert(worker.session, worker_mark(worker, true));
+            }
+        }
+        if order.len() > before {
+            marks.insert(*id, Mark::Orchestrator(order.len() - before));
+        }
+    }
+    (order, marks)
+}
+
+fn worker_mark(worker: &Worker, under: bool) -> Mark {
+    Mark::Worker {
+        number: worker.number,
+        label: worker.label.clone(),
+        under,
+    }
 }
 
 /// The id a session records it under.
@@ -294,5 +361,86 @@ impl WorkerTools {
         answer
             .recv_timeout(ANSWER_WAIT)
             .map_err(|_| "x8ai did not answer in time".to_owned())?
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn worker(number: usize, session: u32, label: &str) -> Worker {
+        Worker {
+            number,
+            session: AgentSessionId(session),
+            agent: "claude-code".to_owned(),
+            label: label.to_owned(),
+        }
+    }
+
+    fn ids(ids: &[u32]) -> Vec<AgentSessionId> {
+        ids.iter().map(|&id| AgentSessionId(id)).collect()
+    }
+
+    #[test]
+    fn workers_are_listed_under_their_orchestrator_in_the_order_it_started_them() {
+        // 1 an ordinary session, 2 an orchestrator, 3 and 4 its workers (the
+        // second started first), 5 another ordinary session between them.
+        let mut crews = HashMap::new();
+        crews.insert(
+            AgentSessionId(2),
+            Crew {
+                workers: vec![worker(1, 4, "parser"), worker(2, 3, "")],
+            },
+        );
+        let (order, marks) = by_crew(&ids(&[1, 2, 3, 5, 4]), &crews);
+        // 1, 2, then 4 and 3 under it, then 5.
+        assert_eq!(order, vec![0, 1, 4, 2, 3]);
+        assert_eq!(marks.get(&AgentSessionId(1)), None);
+        assert_eq!(marks.get(&AgentSessionId(5)), None);
+        assert_eq!(marks[&AgentSessionId(2)], Mark::Orchestrator(2));
+        assert_eq!(
+            marks[&AgentSessionId(4)],
+            Mark::Worker {
+                number: 1,
+                label: "parser".to_owned(),
+                under: true
+            }
+        );
+        assert_eq!(
+            marks[&AgentSessionId(3)],
+            Mark::Worker {
+                number: 2,
+                label: String::new(),
+                under: true
+            }
+        );
+    }
+
+    #[test]
+    fn a_removed_session_leaves_the_rest_of_its_crew_listed() {
+        let mut crews = HashMap::new();
+        crews.insert(
+            AgentSessionId(2),
+            Crew {
+                workers: vec![worker(1, 3, ""), worker(2, 4, "")],
+            },
+        );
+        // Worker 1 removed: the orchestrator counts the one still listed.
+        let (order, marks) = by_crew(&ids(&[2, 4]), &crews);
+        assert_eq!(order, vec![0, 1]);
+        assert_eq!(marks[&AgentSessionId(2)], Mark::Orchestrator(1));
+        // The orchestrator removed: its workers stay where they were, by
+        // number, not under anything.
+        let (order, marks) = by_crew(&ids(&[3, 1, 4]), &crews);
+        assert_eq!(order, vec![0, 1, 2]);
+        assert!(!marks.contains_key(&AgentSessionId(2)));
+        assert_eq!(
+            marks[&AgentSessionId(4)],
+            Mark::Worker {
+                number: 2,
+                label: String::new(),
+                under: false
+            }
+        );
     }
 }
