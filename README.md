@@ -91,6 +91,15 @@ alike
 Until you stop it (or quit it with Ctrl-g q), the version already running stays,
 and alike tells you a newer one is installed.
 
+**Coming from x8ai:** alike was called x8ai up to 0.7.1. `brew update` replaces
+x8ai with alike; then update as above, as `alike --stop` stops x8ai too. The
+first time alike starts, it moves what x8ai saved to alike's places (see
+[Where your data lives](#where-your-data-lives)): your spaces, trust, approvals
+and settings, your keys in the Keychain, LazyVim, and agents' worktrees, telling
+Git where each one went. macOS may ask for your login password to let alike
+read x8ai's keys. If you use the desktop app, run `alike` in a terminal before
+you open it, as it moves nothing itself.
+
 **Uninstall:**
 
 ```sh
@@ -421,6 +430,11 @@ worktrees; merge any work you want to keep first.
   least 60 columns wide.
 - **"alike … is installed; this is …, started before."** You updated alike while
   it was running. Quit it (Ctrl-g q) or run `alike --stop`, then run `alike`.
+- **"x8ai, as alike was called before, is still running in the background."**
+  Run `alike --stop`, which ends it with its shells and agents, then `alike`.
+- **"Left where it was: … alike has its own already."** alike had that already
+  when it moved what x8ai saved, so it kept its own. To use x8ai's instead, run
+  `alike --stop` and put x8ai's in place of alike's.
 - **"The background alike stopped unexpectedly."** What it said is in
   `~/.alike/server/log`. Please open an issue with it.
 - **"This terminal is inside alike already."** You ran `alike` in one of its own
