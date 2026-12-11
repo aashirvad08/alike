@@ -283,9 +283,18 @@ fn move_worktrees(places: &Places, git: Option<&Git>, report: &mut Report) {
             .push(format!("{}: {error}.", tilde(&from, home)));
         return;
     }
-    let mut repositories = Vec::new();
+    // Each repository's folder of worktrees, where it is now and where it was.
+    let mut repositories: Vec<(PathBuf, PathBuf)> = Vec::new();
     match move_folder(&from, &to, home) {
-        Ok(true) => repositories = folders_in(&to),
+        Ok(true) => {
+            repositories = folders_in(&to)
+                .into_iter()
+                .map(|now| {
+                    let was = from.join(now.file_name().unwrap_or_default());
+                    (now, was)
+                })
+                .collect();
+        }
         Ok(false) => return,
         // alike has worktrees already: x8ai's go beside them, one repository's
         // at a time.
@@ -294,8 +303,9 @@ fn move_worktrees(places: &Places, git: Option<&Git>, report: &mut Report) {
                 let Some(name) = repository.file_name() else {
                     continue;
                 };
-                match move_folder(&repository, &to.join(name), home) {
-                    Ok(true) => repositories.push(to.join(name)),
+                let now = to.join(name);
+                match move_folder(&repository, &now, home) {
+                    Ok(true) => repositories.push((now, repository)),
                     Ok(false) => {}
                     Err(why) => report.left.push(why),
                 }
@@ -307,29 +317,42 @@ fn move_worktrees(places: &Places, git: Option<&Git>, report: &mut Report) {
             return;
         }
     }
-    let worktrees: Vec<PathBuf> = repositories
+    let worktrees: Vec<(PathBuf, PathBuf)> = repositories
         .iter()
-        .flat_map(|repository| folders_in(repository))
-        .filter(|dir| dir.join(".git").is_file())
+        .flat_map(|(now, was)| {
+            folders_in(now).into_iter().map(move |worktree| {
+                let was = was.join(worktree.file_name().unwrap_or_default());
+                (worktree, was)
+            })
+        })
+        .filter(|(worktree, _)| worktree.join(".git").is_file())
         .collect();
     if worktrees.is_empty() {
         return;
     }
+    // A repository deleted since, or that forgot a worktree, has no record of
+    // it to repair: moving it changed nothing for Git.
+    let known: Vec<&PathBuf> = worktrees
+        .iter()
+        .filter(|(worktree, was)| known_to_git(worktree, was))
+        .map(|(worktree, _)| worktree)
+        .collect();
     match git {
         Some(git) => {
-            for worktree in &worktrees {
+            for worktree in known {
                 if let Err(error) = git.repair_worktree(worktree) {
+                    let shown = tilde(worktree, home);
                     report.left.push(format!(
-                        "Git's record of the worktree {}: {error}.",
-                        tilde(worktree, home)
+                        "Git's record of the worktree {shown}: {error}. In its repository, `git worktree repair {shown}` tells Git where it is now."
                     ));
                 }
             }
         }
-        None => report.left.push(
+        None if !known.is_empty() => report.left.push(
             "Git's records of the worktrees, as Git was not found: `git worktree repair` in each one tells its repository where it is now."
                 .to_owned(),
         ),
+        None => {}
     }
     let count = match worktrees.len() {
         1 => "1 agent worktree".to_owned(),
@@ -338,6 +361,18 @@ fn move_worktrees(places: &Places, git: Option<&Git>, report: &mut Report) {
     report
         .moved
         .push(format!("{count}, to {}", tilde(&to, home)));
+}
+
+/// Whether the repository of the worktree now at `path` still keeps its record
+/// of it: the folder its `.git` file names, relative to where the worktree
+/// was, `was`, unless absolute.
+fn known_to_git(path: &Path, was: &Path) -> bool {
+    let Ok(text) = fs::read_to_string(path.join(".git")) else {
+        return false;
+    };
+    text.lines()
+        .find_map(|line| line.strip_prefix("gitdir:"))
+        .is_some_and(|record| was.join(record.trim()).is_dir())
 }
 
 /// x8ai's own folder, once its worktrees are out of it: its background
@@ -501,6 +536,14 @@ mod tests {
             "{}",
         );
         write(&x8ai_worktree.join("notes.md"), "uncommitted\n");
+        // A worktree of a repository deleted since: it moves, with no record
+        // to repair.
+        let orphan = home.join(".x8ai/worktrees/gone-def/codex-2");
+        write(
+            &orphan.join(".git"),
+            "gitdir: /nonexistent/.git/worktrees/codex-2\n",
+        );
+        write(&orphan.join("work.md"), "kept\n");
         // What x8ai's background process and MCP sockets left.
         write(&home.join(".x8ai/server/lock"), "");
         write(&home.join(".x8ai/server/log"), "it ran\n");
@@ -524,7 +567,7 @@ mod tests {
             [
                 "spaces, trust, approvals and settings, to ~/Library/Application Support/com.alike.workspace",
                 "1 key in the Keychain",
-                "1 agent worktree, to ~/.alike/worktrees",
+                "2 agent worktrees, to ~/.alike/worktrees",
                 "LazyVim, to ~/.config/alike-lazyvim, without the tools Mason installed: LazyVim installs those it uses again, and :Mason the others",
             ]
         );
@@ -552,6 +595,10 @@ mod tests {
             "{listed}"
         );
         assert!(!listed.contains(".x8ai"), "{listed}");
+        assert!(
+            home.join(".alike/worktrees/gone-def/codex-2/work.md")
+                .is_file()
+        );
         assert!(home.join(".config/alike-lazyvim/init.lua").is_file());
         assert!(home.join(".local/share/alike-lazyvim/lazy/.keep").is_file());
         assert!(!exists(&home.join(".local/share/alike-lazyvim/mason")));
