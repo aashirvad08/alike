@@ -1,22 +1,32 @@
 # alike
 
-**A workspace for coding with AI agents, in your own terminal, on macOS.**
+**Run AI coding agents side by side in your terminal, and check their work
+before you keep it.**
 
-`alike` turns the terminal you already use into a workspace: your shells in tabs
-and split panes, your project's files, your editor, and the coding agents you
-already use, such as Claude Code, OpenCode and Codex. Pick an agent, choose the
-model it should use, and let it work. Each agent gets its own copy of your
-repository, so it never touches your checkout, and you review what it changed.
-Close the terminal and everything keeps running; run `alike` again and it's all
-there.
+alike is a terminal app for macOS. Open a project, start an agent such as
+Claude Code, Codex or OpenCode, and let it work. Run more than one at once if
+you like. In a Git repository, each agent works on its own copy of your code,
+so your files change only when you merge what it did.
 
 ```sh
 brew install aashirvad08/tap/alike
 alike
 ```
 
-alike doesn't come with its own AI. It runs the agents and models you choose,
-and it doesn't favor any vendor.
+**How it works**
+
+1. **Open a project.** Run `alike` in its folder and press Enter.
+2. **Start an agent.** Press Ctrl-g, then a. Pick an agent and press Enter. The
+   first time, alike asks you to confirm.
+3. **Let it work.** It runs in a tab of its own, alongside your shells.
+4. **Check what it changed,** commit by commit and file by file, and merge what
+   you want to keep.
+
+Close the terminal and everything keeps running. Run `alike` again and it's all
+there.
+
+alike has no AI of its own. It runs the agents you already use, with the models
+you choose, and doesn't favor any company.
 
 ---
 
@@ -487,3 +497,9 @@ To learn how it works, read [Architecture](docs/architecture.md),
    MCP server.
 6. Changes to who can start programs, or reach alike's socket, are security
    changes. Review them as such.
+
+---
+
+## License
+
+alike is free and open source, under the [MIT license](LICENSE).
