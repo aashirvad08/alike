@@ -83,6 +83,7 @@ is, so it looks the same in each; they are exact in a terminal that shows
 **Update:**
 
 ```sh
+brew update     # by itself, Homebrew looks for new versions only once a day
 brew upgrade alike
 alike --stop    # ends the old version running in the background, with its shells and agents
 alike
@@ -91,9 +92,18 @@ alike
 Until you stop it (or quit it with Ctrl-g q), the version already running stays,
 and alike tells you a newer one is installed.
 
-**Coming from x8ai:** alike was called x8ai up to 0.7.1. `brew update` replaces
-x8ai with alike; then update as above, as `alike --stop` stops x8ai too. The
-first time alike starts, it moves what x8ai saved to alike's places (see
+**Coming from x8ai:** alike was called x8ai up to 0.7.1. Homebrew trusts each
+formula from a tap like this one by name, and alike is new to it, so update
+with alike's full name this once:
+
+```sh
+brew update
+brew upgrade aashirvad08/tap/alike    # replaces x8ai with alike, and trusts alike from now on
+alike --stop                          # stops x8ai too
+alike
+```
+
+The first time alike starts, it moves what x8ai saved to alike's places (see
 [Where your data lives](#where-your-data-lives)): your spaces, trust, approvals
 and settings, your keys in the Keychain, LazyVim, and agents' worktrees, telling
 Git where each one went. macOS may ask for your login password to let alike
@@ -430,6 +440,10 @@ worktrees; merge any work you want to keep first.
   least 60 columns wide.
 - **"alike … is installed; this is …, started before."** You updated alike while
   it was running. Quit it (Ctrl-g q) or run `alike --stop`, then run `alike`.
+- **"Refusing to load formula aashirvad08/tap/alike from untrusted tap aashirvad08/tap."**
+  Homebrew trusts alike once you name it in full: run
+  `brew install aashirvad08/tap/alike`, or `brew upgrade aashirvad08/tap/alike`
+  if it's installed already, as when coming from x8ai.
 - **"x8ai, as alike was called before, is still running in the background."**
   Run `alike --stop`, which ends it with its shells and agents, then `alike`.
 - **"Left where it was: … alike has its own already."** alike had that already
