@@ -487,3 +487,9 @@ To learn how it works, read [Architecture](docs/architecture.md),
    MCP server.
 6. Changes to who can start programs, or reach alike's socket, are security
    changes. Review them as such.
+
+---
+
+## License
+
+alike is free and open source, under the [MIT license](LICENSE).
