@@ -29,10 +29,26 @@ they don't say. The repo is public, so keep secrets and personal details out.
   keys in `services.rs`) and where `alike --stop` stops x8ai (`server.rs`).
 - v0.8.0 also lists an agent's workers under it in the Agents panel, and `w`
   can put them in a tab of their own (ADR 0028).
+- ADR 0030: `g` in the Agents panel sets Git up in a plain folder, so that workers
+  run there without GitHub.
 - The Tauri desktop app still works and shares alike's data. It may be removed
   later; that is undecided. The README is written for the terminal version.
 
+## Not released yet
+
+On `main` since v0.8.0. The user is holding the next release to add more features
+first (said 2026-12-16): don't bump the version or tag until they ask for it. Add
+each user-visible change here when it merges, use the list for the release's notes
+and tag message, and empty it once the release is out. New features make the next
+one 0.9.0, unless the user says otherwise.
+
+- Git set up from the Agents panel with **g**, or when launching an agent with
+  workers, in a folder that has none. Local only, no GitHub needed (ADR 0030).
+- The MIT license, and a simpler opening for the README.
+
 ## Releasing
+
+Only when the user asks (see "Not released yet").
 
 1. Bump `version` in `crates/tui/Cargo.toml` (alike has its own version, not the
    workspace's), and run `cargo build -p alike` to update `Cargo.lock`.
