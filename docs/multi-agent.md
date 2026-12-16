@@ -103,7 +103,8 @@ No fake isolation, and Git is never initialized unless the user asks for it:
   its effects are in the user's folder.
 - In `alike`, `g` in the Agents panel sets Git up in the folder, after a question:
   `git init` and one commit of every file not ignored, with no remote (ADR 0030).
-  Launching an agent with `w` there asks for it, since workers need worktrees. It
+  Launching an agent with `w` there asks for it, since workers need worktrees, and
+  so does launching a second agent while one runs in the folder. It
   is refused around the home folder, for a folder that holds repositories, and
   over 20,000 files or 500 MB. One that fails leaves the folder as it was.
 

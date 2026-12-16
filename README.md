@@ -208,8 +208,9 @@ To bring an agent's work into your branch, use Git as usual, for example
 
 **No Git in your folder?** Then one agent at a time works directly in your files.
 To give each agent a copy of its own, press **g** in the Agents panel, then **y**:
-alike sets Git up there. Git is a program on your Mac that keeps versions of a
-folder. It needs no GitHub and no account, and nothing is uploaded.
+alike sets Git up there. It also asks when you start a second agent. Git is a
+program on your Mac that keeps versions of a folder. It needs no GitHub and no
+account, and nothing is uploaded.
 
 - List files agents shouldn't get a copy of in a `.gitignore` first. Agents can
   still open any file you can, so this isn't a lock.

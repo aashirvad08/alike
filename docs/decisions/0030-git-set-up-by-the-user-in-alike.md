@@ -27,7 +27,9 @@ own box, as for trust: what Git is for here, that all of it stays on this Mac
 with no GitHub and no account, that a hidden `.git` is added with a first
 version of every file but those a `.gitignore` lists, and that this version goes
 along if the folder is put on GitHub one day. Launching an agent with `w` there
-asks the same before the approval, since it could start no worker. Nothing else
+asks the same before the approval, since it could start no worker. So does
+launching a second agent while one works in the folder itself, where only one at
+a time can: the first goes on as it is, and the second gets a copy. Nothing else
 asks it: an agent that calls a worker tool is told what the user can press.
 
 `g` goes to the top of the list everywhere else in the panel, and Home does in
