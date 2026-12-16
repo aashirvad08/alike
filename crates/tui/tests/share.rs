@@ -85,7 +85,8 @@ fn a_space_gets_another_ones_launch_choices_servers_and_skills_never_its_trust()
     // A launch choice: Claude Code's next session starts workers.
     alike.keys(&format!("{CTRL_G}a"));
     alike.wait_for("NEW SESSION");
-    alike.keys("gw");
+    // Home, as g offers to set Git up in a plain folder (ADR 0030).
+    alike.keys("\x1b[Hw");
     alike.wait_for("→ workers");
 
     // /share other: everything ticked, then exactly what goes.
