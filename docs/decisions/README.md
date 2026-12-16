@@ -20,7 +20,7 @@ NNNN), **Context**, **Decision**, **Consequences**, and **Alternatives considere
 | [0010](0010-workspace-trust-and-recent-workspaces.md) | Workspace trust and remembered workspaces | Accepted |
 | [0011](0011-intercepting-system-quit-on-macos.md) | Intercepting Quit from the Dock, logout and shutdown on macOS | Accepted |
 | [0012](0012-agent-runtime.md) | Agent runtime: PTY sessions, the login environment, and per-workspace approval | Accepted, amended by 0015 |
-| [0013](0013-agent-worktree-isolation.md) | Agent isolation with Git worktrees, through the user's git | Accepted |
+| [0013](0013-agent-worktree-isolation.md) | Agent isolation with Git worktrees, through the user's git | Accepted, amended by 0030 |
 | [0014](0014-secret-storage.md) | Provider credentials in the macOS Keychain, native only | Accepted |
 | [0015](0015-environment-precedence.md) | Environment precedence, and what an approval covers | Accepted |
 | [0016](0016-provider-and-model-configuration.md) | Providers as data, agents configured by adapters | Accepted |
@@ -37,3 +37,4 @@ NNNN), **Context**, **Decision**, **Consequences**, and **Alternatives considere
 | [0027](0027-context-and-settings-between-agents-and-spaces-in-x8ai.md) | Context between agents, and settings between spaces, in `x8ai` | Accepted |
 | [0028](0028-workers-in-a-tab-of-their-own.md) | Workers in a tab of their own, listed under their agent | Accepted |
 | [0029](0029-x8ai-is-renamed-alike.md) | x8ai is renamed alike; records before it keep the old name | Accepted |
+| [0030](0030-git-set-up-by-the-user-in-alike.md) | Git is set up in a plain folder when the user asks | Accepted |

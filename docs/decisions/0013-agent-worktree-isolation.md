@@ -1,6 +1,8 @@
 # 0013. Agent isolation with Git worktrees, through the user's git
 
-**Status:** Accepted (Phase 5)
+**Status:** Accepted (Phase 5). Amended by
+[0030](0030-git-set-up-by-the-user-in-alike.md): in `alike`, the user can have Git
+set up in a plain folder.
 
 ## Context
 
