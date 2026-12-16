@@ -515,3 +515,45 @@ fn g_sets_git_up_by_itself_and_never_around_the_home_folder() {
     alike.keys(&format!("{CTRL_G}q"));
     assert_eq!(alike.wait_for_exit().code, 0);
 }
+
+#[test]
+fn a_second_agent_in_a_plain_folder_asks_to_set_git_up() {
+    let mut trial = trial_with("", false);
+    let proj = trial.home.join("proj");
+    let alike = &mut trial.alike;
+
+    // The first works directly in the folder: nothing asks for Git.
+    alike.keys(&format!("{CTRL_G}a"));
+    alike.wait_for("no Git here: g sets it up");
+    alike.keys("\r");
+    alike.wait_until("trust asked", |s| s.contains("y trust"));
+    alike.keys("y");
+    let screen = alike.wait_until("the approval", |s| s.contains("y allow"));
+    assert!(screen.contains("no Git"), "{screen}");
+    alike.keys("y");
+    alike.wait_for("SERVERS:none");
+    assert!(!proj.join(".git").exists());
+
+    // A second one needs a copy: asked at once, saying why.
+    alike.keys(&format!("{CTRL_G}a"));
+    alike.wait_for("running · in your");
+    alike.keys("\x1b[H\r");
+    let screen = alike.wait_until("Git asked", |s| {
+        s.contains("Set Git up in “proj”?") && s.contains("y set up")
+    });
+    assert!(
+        screen.contains("An agent is running in this folder"),
+        "{screen}"
+    );
+
+    // It starts in a worktree, and the first still runs in the folder.
+    alike.keys("y");
+    alike.wait_until("the second", |s| s.contains("3 Claude Code"));
+    alike.keys(&format!("{CTRL_G}a"));
+    let screen = alike.wait_until("both running", |s| s.matches("  running").count() == 2);
+    assert_eq!(screen.matches("running · in your").count(), 1, "{screen}");
+    assert!(screen.contains("each session: a worktree"), "{screen}");
+    let copies = git(&proj, &["worktree", "list"]);
+    assert_eq!(copies.lines().count(), 2, "{copies}");
+    quit(trial);
+}
