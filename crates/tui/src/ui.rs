@@ -849,6 +849,7 @@ fn agents_panel(frame: &mut Frame<'_>, app: &App, view: &SpaceView, area: Rect) 
                         branch.as_deref().unwrap_or("HEAD")
                     ),
                     Some(Isolated::Shared(reason)) => format!(" {reason}: in your files"),
+                    Some(Isolated::NoRepository) => " no Git here: g sets it up".to_owned(),
                     Some(Isolated::Refused(reason)) => format!(" {reason}"),
                     None => " …".to_owned(),
                 };
@@ -1043,7 +1044,7 @@ fn space_keys(app: &App, view: &SpaceView) -> Line<'static> {
             && view.sidebar == Sidebar::Agents
             && matches!(view.panel.row(), Some(PanelRow::Agent(_))) =>
         {
-            Line::from(vec![
+            let mut hints = vec![
                 text(" "),
                 key("enter"),
                 text(" launch  "),
@@ -1055,13 +1056,19 @@ fn space_keys(app: &App, view: &SpaceView) -> Line<'static> {
                 text(" skills  "),
                 key("w"),
                 text(" workers  "),
+            ];
+            if view.panel.isolated == Some(Isolated::NoRepository) {
+                hints.extend([key("g"), text(" set up Git  ")]);
+            }
+            hints.extend([
                 key("t"),
                 text(" trust  "),
                 key("r"),
                 text(" revoke  "),
                 key("esc"),
                 text(" back"),
-            ])
+            ]);
+            Line::from(hints)
         }
         _ if view.focus == Focus::Sidebar && view.sidebar.is_list() => {
             list_hints(view, &key, &text)

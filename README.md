@@ -206,8 +206,17 @@ never changed. In the Agents panel, on a session:
 To bring an agent's work into your branch, use Git as usual, for example
 `git merge agent/claude-code/…`.
 
-In a folder that isn't a Git repository, one agent works directly in the folder
-at a time, and alike tells you that the agent isn't isolated.
+**No Git in your folder?** Then one agent at a time works directly in your files.
+To give each agent a copy of its own, press **g** in the Agents panel, then **y**:
+alike sets Git up there. Git is a program on your Mac that keeps versions of a
+folder. It needs no GitHub and no account, and nothing is uploaded.
+
+- List files agents shouldn't get a copy of in a `.gitignore` first. Agents can
+  still open any file you can, so this isn't a lock.
+- If you put the folder on GitHub one day, its first version goes too, with every
+  file that wasn't in the `.gitignore`.
+- An agent sends what it reads to the company behind its model, with or without
+  Git. To keep that on your Mac too, use a [local model](#5-choose-a-model-optional).
 
 ### 5. Choose a model (optional)
 
@@ -327,8 +336,10 @@ for example, "split this into three parts and give each to an agent".
   runs. Past that the agent is told no, and why.
 - The agent can wait for its workers, read their screens, see what they
   changed and stop them. It can't type into them or remove them.
-- It works in a Git repository. Claude Code and Codex can be workers; OpenCode
-  can't yet, as it has no documented way to take a first prompt.
+- Workers need Git in the folder, on your Mac only: no GitHub and no account. If
+  it isn't there yet, alike offers to set it up when you launch the agent.
+- Claude Code and Codex can be workers; OpenCode can't yet, as it has no
+  documented way to take a first prompt.
 
 ---
 
@@ -380,7 +391,7 @@ the panes)
 
 | Panel | Keys |
 | --- | --- |
-| Agents | On an agent: Enter launch, `m` model, `u` MCP servers, `l` skills for its next launch, `w` let it start agents beside it, again for a tab of their own, again for none (ADR 0026, 0028), `r` take its approval back. On a session: Enter show or run again, `c` changes, `x` give it context from other sessions, `X` give its context to another, `o` shell in its worktree, `s` stop, `d` remove. Anywhere: `t` trust or stop trusting the folder. |
+| Agents | On an agent: Enter launch, `m` model, `u` MCP servers, `l` skills for its next launch, `w` let it start agents beside it, again for a tab of their own, again for none (ADR 0026, 0028), `r` take its approval back. On a session: Enter show or run again, `c` changes, `x` give it context from other sessions, `X` give its context to another, `o` shell in its worktree, `s` stop, `d` remove. Anywhere: `t` trust or stop trusting the folder, `g` set Git up in a folder without it (elsewhere, the top of the list). |
 | Models | `s` save a key, `a` add a model id, `d` delete, `r` look for local models, Enter use a model. |
 | MCP | `n` new, Enter change, space on or off, `s` save a secret, `l` for the next launch, `d` remove. |
 | Catalog | `/` filter, Enter use or open, `n` new skill, `e` change, `d` remove. |
@@ -441,6 +452,10 @@ worktrees; merge any work you want to keep first.
   again from a new terminal.
 - **I can't choose a model for my agent.** Save a key for a provider that agent
   supports (see the table above), or add a model id in Models.
+- **An agent says it can't start others without Git.** Press **g** in the Agents
+  panel (Ctrl-g a). It sets Git up on your Mac: you don't need GitHub.
+- **"this repository has no commits yet."** Agents start from a commit. In the
+  folder, run `git add .` and `git commit -m start`.
 - **An MCP server isn't ready.** Save its secrets in MCP (**s**), and check that
   its command is installed.
 - **An add-on won't install.** It needs Homebrew (brew.sh).

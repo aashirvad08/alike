@@ -81,6 +81,135 @@ fn a_plain_folder_is_not_a_repository_and_a_new_one_has_no_head() {
     assert!(repo.head.is_none());
 }
 
+/// A plain folder with a file, a private one its `.gitignore` lists, and a
+/// subfolder.
+fn plain() -> (tempfile::TempDir, PathBuf) {
+    let temp = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(temp.path()).unwrap().join("notes");
+    fs::create_dir_all(root.join("sub")).unwrap();
+    fs::write(root.join("a.txt"), "a\n").unwrap();
+    fs::write(root.join("sub/b.txt"), "b\n").unwrap();
+    fs::write(root.join("secret.env"), "KEY=1\n").unwrap();
+    fs::write(root.join(".gitignore"), "secret.env\n").unwrap();
+    (temp, root)
+}
+
+/// `git` as on a Mac where it was never set up: no name, and nothing of the
+/// system's or the user's.
+fn unconfigured_git(home: &Path) -> Git {
+    let path = std::env::var("PATH").unwrap();
+    Git::new(
+        PathBuf::from("git"),
+        &[
+            ("PATH".into(), path),
+            ("HOME".into(), home.display().to_string()),
+        ],
+    )
+}
+
+#[test]
+fn a_plain_folder_is_set_up_with_one_commit_and_no_remote() {
+    let (temp, root) = plain();
+    let git = unconfigured_git(temp.path());
+    assert_eq!(git.set_up(&root).unwrap(), 3);
+
+    let repo = git.repository(&root).unwrap().unwrap();
+    assert_eq!(repo.toplevel, root);
+    let head = repo.head.clone().unwrap();
+    assert_eq!(sh_git(&root, &["rev-list", "--count", "HEAD"]), "1");
+    assert_eq!(sh_git(&root, &["remote"]), "");
+    assert_eq!(
+        sh_git(&root, &["log", "-1", "--format=%an <%ae>"]),
+        "alike <alike@localhost>"
+    );
+    assert_eq!(
+        sh_git(&root, &["ls-tree", "-r", "--name-only", "HEAD"]),
+        ".gitignore\na.txt\nsub/b.txt"
+    );
+    // Git's copies of the files are for the user alone.
+    let mode = fs::metadata(root.join(".git"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o700);
+    // The folder is as it was, what is ignored included.
+    assert!(git.is_clean(&root).unwrap());
+    assert_eq!(
+        fs::read_to_string(root.join("secret.env")).unwrap(),
+        "KEY=1\n"
+    );
+
+    // An agent's worktree has its files, but not the ignored one.
+    let path = worktree_path(&temp, "claude-code-1");
+    git.add_worktree(&repo, &path, "agent/claude-code/1", &head)
+        .unwrap();
+    assert!(path.join("sub/b.txt").is_file());
+    assert!(!path.join("secret.env").exists());
+
+    // Once is enough.
+    let error = git.set_up(&root).unwrap_err().to_string();
+    assert!(error.contains("already"), "{error}");
+    assert_eq!(sh_git(&root, &["rev-parse", "HEAD"]), head);
+}
+
+#[test]
+fn an_empty_folder_is_set_up_too_with_the_users_name() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = fs::canonicalize(temp.path()).unwrap();
+    let root = home.join("new");
+    fs::create_dir(&root).unwrap();
+    // Signing would fail here: the first commit is never signed.
+    fs::write(
+        home.join(".gitconfig"),
+        "[user]\n\tname = Ada\n\temail = ada@example.com\n[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = /usr/bin/false\n",
+    )
+    .unwrap();
+    assert_eq!(unconfigured_git(&home).set_up(&root).unwrap(), 0);
+    assert_eq!(
+        sh_git(&root, &["log", "-1", "--format=%an <%ae>"]),
+        "Ada <ada@example.com>"
+    );
+}
+
+#[test]
+fn a_folder_that_cannot_be_set_up_is_left_as_it_was() {
+    let (_t, root) = plain();
+
+    // It holds a repository: Git would keep only a reference to it.
+    sh_git(&root.join("sub"), &["init", "-q"]);
+    let error = git().set_up(&root).unwrap_err().to_string();
+    assert!(error.contains("(sub/)"), "{error}");
+    assert!(!root.join(".git").exists());
+    fs::remove_dir_all(root.join("sub/.git")).unwrap();
+
+    // A file Git cannot read: the half-made repository goes.
+    let locked = root.join("locked.txt");
+    fs::write(&locked, "x").unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    let readable = fs::read(&locked).is_ok();
+    if !readable {
+        let error = git().set_up(&root).unwrap_err().to_string();
+        assert!(error.contains("git add failed"), "{error}");
+        assert!(!root.join(".git").exists());
+    }
+    fs::remove_file(&locked).unwrap();
+
+    // Too large. Sparse: it takes no room.
+    let large = fs::File::create(root.join("large.bin")).unwrap();
+    large.set_len(alike_git::MAX_SET_UP_BYTES + 1).unwrap();
+    let error = git().set_up(&root).unwrap_err().to_string();
+    assert!(error.contains("too large"), "{error}");
+    assert!(!root.join(".git").exists());
+    fs::remove_file(root.join("large.bin")).unwrap();
+
+    // A .git of the user's that Git cannot read stays.
+    fs::create_dir(root.join(".git")).unwrap();
+    fs::write(root.join(".git/keep"), "mine").unwrap();
+    let error = git().set_up(&root).unwrap_err().to_string();
+    assert!(error.contains("cannot read"), "{error}");
+    assert!(root.join(".git/keep").is_file());
+}
+
 #[test]
 fn a_worktree_leaves_the_users_working_tree_alone() {
     let (temp, root) = repo();

@@ -45,6 +45,8 @@ pub enum Isolated {
     Worktrees { branch: Option<String> },
     /// Not available, and why: agents run in the folder itself, one at a time.
     Shared(String),
+    /// The same, in a plain folder, where the user can have Git set up (ADR 0030).
+    NoRepository,
     /// None can start here, and why: a repository whose commits cannot be used
     /// (docs/multi-agent.md).
     Refused(String),
@@ -143,11 +145,35 @@ impl Agents {
                 ..
             })) => Isolated::Worktrees { branch },
             Ok(Some(_)) => Isolated::Refused(
-                "this repository has no commits yet: commit something first".into(),
+                "this repository has no commits yet: run `git add .` and `git commit -m start` in it first (they stay on this Mac)".into(),
             ),
-            Ok(None) => Isolated::Shared("this folder is not a Git repository".into()),
+            Ok(None) => Isolated::NoRepository,
             Err(error) => Isolated::Refused(format!("Git could not read this folder: {error}")),
         }
+    }
+
+    /// What sets Git up in `root`, a plain folder of the user's (ADR 0030), to
+    /// be run off the loop: a large one takes a while. `Err` says why it can't
+    /// be.
+    pub fn git_setup(
+        &self,
+        root: &Path,
+        home: &Path,
+    ) -> Result<impl FnOnce() -> Result<usize, String> + Send + use<>, String> {
+        let home = home.canonicalize().unwrap_or_else(|_| home.to_owned());
+        if home.starts_with(root) {
+            return Err(
+                "your home folder is in it, and every agent would get a copy of that: open the folder you work in instead"
+                    .to_owned(),
+            );
+        }
+        let git = self.git().ok_or("Git was not found")?;
+        let root = root.to_owned();
+        // Git's own message can have several lines; the status bar has one.
+        Ok(move || {
+            git.set_up(&root)
+                .map_err(|e| e.to_string().lines().collect::<Vec<_>>().join("; "))
+        })
     }
 
     /// The agent sessions of `root`, oldest first, with the worktrees left

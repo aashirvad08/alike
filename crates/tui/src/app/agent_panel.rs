@@ -26,7 +26,7 @@ use alike_core::terminal::TerminalExit;
 use alike_mcp::{MaterialTransport, McpRuntime, Prepared, Selection};
 use alike_pty::{Environment, Program, SessionEvents};
 
-use super::{App, Ask, Dialog, Question, Then};
+use super::{App, Ask, Dialog, Mode, Msg, Question, Screen, Then};
 use crate::agents::{Isolated, Key};
 use crate::dialog::{PickFor, PickOption, Picker};
 use crate::pane::{Pane, PaneId};
@@ -98,7 +98,9 @@ impl App {
                 .map(|s| PanelRow::Session(Box::new(s))),
         );
         let trusted = spaces.is_trusted(&root);
-        let drafts = agents
+        let isolated = Some(self.isolation_of(&root));
+        let drafts = self
+            .agents
             .definitions()
             .iter()
             .filter_map(|d| {
@@ -106,8 +108,6 @@ impl App {
                 Some((id.to_owned(), self.draft_summary(id)?))
             })
             .collect();
-        let isolated = Some(agents.isolation_of(&root));
-
         self.current.trusted = trusted;
         let view = &mut self.views[at];
         view.info.trusted = trusted;
@@ -121,6 +121,14 @@ impl App {
         panel.isolated = isolated;
         panel.drafts = drafts;
         panel.marks = marks;
+    }
+
+    /// How agents would work in `root` now.
+    pub(super) fn isolation_of(&self, root: &Path) -> Isolated {
+        if self.setting_up.as_deref() == Some(root) {
+            return Isolated::Refused("Git is being set up here".to_owned());
+        }
+        self.agents.isolation_of(root)
     }
 
     /// Keys for the Agents panel.
@@ -140,6 +148,10 @@ impl App {
         match key.code {
             KeyCode::Up | KeyCode::Char('k') => panel.move_by(-1),
             KeyCode::Down | KeyCode::Char('j') => panel.move_by(1),
+            // Only where it is offered: elsewhere g goes to the top.
+            KeyCode::Char('g') if panel.isolated == Some(Isolated::NoRepository) => {
+                self.ask_set_up_git(None);
+            }
             KeyCode::Home | KeyCode::Char('g') => panel.selected = 0,
             KeyCode::End | KeyCode::Char('G') => panel.move_by(isize::MAX),
             KeyCode::Esc | KeyCode::Tab => self.views[at].focus = Focus::Panes,
@@ -233,13 +245,28 @@ impl App {
         };
         let draft = self.draft(agent).cloned().unwrap_or_default();
         // Said before anything is asked: allowing it would change nothing.
-        if let Isolated::Refused(reason) = self.agents.isolation_of(&root) {
+        let isolated = self.isolation_of(&root);
+        if let Isolated::Refused(reason) = &isolated {
             self.complain(format!("{} cannot start here: {reason}.", definition.name));
+            return;
+        }
+        if let Isolated::Shared(reason) = &isolated
+            && draft.workers.is_some()
+        {
+            self.complain(format!(
+                "{} can't start agents here: {reason}. w turns that off.",
+                definition.name
+            ));
             return;
         }
         let then = Then::Launch(agent.to_owned());
         if !self.spaces.is_trusted(&root) {
             self.ask_trust(root, Some(then));
+            return;
+        }
+        // It could start none: each needs a copy of the folder.
+        if isolated == Isolated::NoRepository && draft.workers.is_some() {
+            self.ask_set_up_git(Some(then));
             return;
         }
         let plan = match self.agents.plan_with(
@@ -309,6 +336,10 @@ impl App {
                 self.refresh_panel();
                 self.run_session(session, None);
             }
+            Err(error) if isolated == Isolated::NoRepository => self.complain(format!(
+                "Could not start {}: {error}. g sets Git up here, so that each gets a copy.",
+                plan.name
+            )),
             Err(error) => self.complain(format!("Could not start {}: {error}", plan.name)),
         }
     }
@@ -731,7 +762,13 @@ impl App {
         let now = draft.workers;
         self.refresh_panel();
         let name = &definition.name;
+        let no_git = self
+            .view()
+            .is_some_and(|v| v.panel.isolated == Some(Isolated::NoRepository));
         self.say(match now {
+            Some(_) if no_git => format!(
+                "{name}'s next session can start agents, once Git is set up here: g does that, on this Mac only (no GitHub, no account)."
+            ),
             Some(Place::Beside) => format!(
                 "{name}'s next session can start agents allowed here, each in a pane beside it."
             ),
@@ -775,6 +812,104 @@ impl App {
         });
     }
 
+    /// g in a plain folder, or a launch that needs it: asks to set Git up
+    /// there (ADR 0030).
+    fn ask_set_up_git(&mut self, then: Option<Then>) {
+        let Some(root) = self.current.root.clone() else {
+            return;
+        };
+        if self.setting_up.is_some() {
+            self.say("Git is being set up: a moment.");
+            return;
+        }
+        // What can't be done is not asked about.
+        if let Err(reason) = self.agents.git_setup(&root, self.spaces.home()) {
+            self.complain(format!("Git can't be set up here: {reason}."));
+            return;
+        }
+        let mut lines = vec![
+            format!("Folder: {}", tilde(&root, self.spaces.home())),
+            "Git keeps versions of a folder, on this Mac only: nothing is uploaded, and it needs no GitHub and no account.".to_owned(),
+            "With it each agent works in a copy of its own, and can start others. Your files change only when you merge an agent's work.".to_owned(),
+            "This adds a hidden .git folder, with a first version of every file here but those a .gitignore lists: agents' copies don't have them.".to_owned(),
+            "If this folder goes on GitHub one day, that first version goes too: list private files in a .gitignore before you agree.".to_owned(),
+        ];
+        let here = self.agents.runtime.sessions_in(&root);
+        if here
+            .iter()
+            .any(|s| s.worktree.is_none() && s.state == SessionState::Running)
+        {
+            lines.push(
+                "The agent running here goes on working in your own files until it ends."
+                    .to_owned(),
+            );
+        }
+        self.question = Some(Question {
+            title: format!("Set Git up in “{}”?", self.current.name),
+            lines,
+            yes: "set up",
+            ask: Ask::SetUpGit(root, then),
+        });
+    }
+
+    /// y to "Set Git up …?": done off the loop, as a large folder takes a while.
+    pub(super) fn set_up_git(&mut self, root: PathBuf, then: Option<Then>) {
+        let run = match self.agents.git_setup(&root, self.spaces.home()) {
+            Ok(run) => run,
+            Err(reason) => {
+                self.complain(format!("Git can't be set up here: {reason}."));
+                return;
+            }
+        };
+        self.setting_up = Some(root.clone());
+        self.refresh_panel();
+        self.say("Setting Git up…");
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let result = run();
+            let _ = tx.send(Msg::GitSetUp(root, result, then));
+        });
+    }
+
+    /// Git was set up in `root`, or could not be.
+    pub(super) fn git_set_up(
+        &mut self,
+        root: &Path,
+        result: Result<usize, String>,
+        then: Option<Then>,
+    ) {
+        self.setting_up = None;
+        self.refresh_panel();
+        let name = root.file_name().map_or_else(
+            || root.display().to_string(),
+            |n| n.to_string_lossy().into(),
+        );
+        match result {
+            Ok(files) => self.say(format!(
+                "Git is set up in {name}, on this Mac only ({files} file{}). Each agent started now gets a copy of its own.",
+                if files == 1 { "" } else { "s" }
+            )),
+            Err(error) => {
+                self.complain(format!("Git was not set up in {name}: {error}."));
+                return;
+            }
+        }
+        // What it goes on with may ask something. Only where the user still
+        // is, with the keys in the panel: a box that opened while they type in
+        // a pane could be answered by a y in the middle of a word.
+        let waiting = self.screen == Screen::Space
+            && self.mode == Mode::Normal
+            && self.question.is_none()
+            && self.dialog.is_none()
+            && self.current.root.as_deref() == Some(root)
+            && self
+                .view()
+                .is_some_and(|v| v.sidebar == Sidebar::Agents && v.focus == Focus::Sidebar);
+        if waiting && then.is_some() {
+            self.go_on(then);
+        }
+    }
+
     fn ask_approve(
         &mut self,
         plan: LaunchPlan,
@@ -808,11 +943,14 @@ impl App {
                     format!("Model: {name}'s own configuration (its settings and your shell).")
                 }
             });
-            lines.push(match self.agents.isolation_of(&plan.workspace) {
+            lines.push(match self.isolation_of(&plan.workspace) {
                 Isolated::Worktrees { .. } => {
                     "Each session works in a Git worktree of its own, on its own branch: your working tree and branch are not touched.".to_owned()
                 }
                 Isolated::Refused(reason) => format!("It cannot start here: {reason}."),
+                Isolated::NoRepository => {
+                    "Not isolated (this folder has no Git): it works directly in your files, one agent at a time. g in the Agents panel sets Git up, on this Mac only.".to_owned()
+                }
                 Isolated::Shared(reason) => {
                     format!("Not isolated ({reason}): it works directly in your files, one agent at a time.")
                 }

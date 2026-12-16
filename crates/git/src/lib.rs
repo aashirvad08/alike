@@ -19,6 +19,7 @@
 #![forbid(unsafe_code)]
 
 use std::io::Read;
+use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -45,6 +46,14 @@ pub enum Error {
     #[error("{0}")]
     Invalid(String),
 }
+
+/// The most files [`Git::set_up`] takes, and their size together: every agent's
+/// worktree is a copy of them all.
+pub const MAX_SET_UP_FILES: usize = 20_000;
+pub const MAX_SET_UP_BYTES: u64 = 500 * 1024 * 1024;
+
+/// The message of the commit [`Git::set_up`] makes.
+const SET_UP_MESSAGE: &str = "The folder as it was when alike set Git up here";
 
 /// The user's `git`, with the environment it runs in.
 #[derive(Debug, Clone)]
@@ -202,6 +211,87 @@ impl Git {
             head,
             branch,
         }))
+    }
+
+    /// Makes `dir`, a plain folder, a repository with one commit of every file
+    /// in it but those a `.gitignore` lists, and returns how many there are.
+    /// All of it is on this machine: the new repository has no remote. The files
+    /// are not touched, and a folder this fails on is left as it was.
+    ///
+    /// Refused for a folder in a repository already, for one that holds
+    /// repositories (Git would keep only a reference to them, and worktrees an
+    /// empty folder), and past [`MAX_SET_UP_FILES`] or [`MAX_SET_UP_BYTES`].
+    pub fn set_up(&self, dir: &Path) -> Result<usize, Error> {
+        if self.repository(dir)?.is_some() {
+            return Err(Error::Invalid("it is in a Git repository already".into()));
+        }
+        // Made here, so that it is certainly new, and may be removed again: one
+        // that Git cannot read is the user's, and stays. Only the user's to open:
+        // Git lets everyone read the copies it keeps, of private files too.
+        let git_dir = dir.join(".git");
+        let made = std::fs::DirBuilder::new().mode(0o700).create(&git_dir);
+        made.map_err(|e| {
+            Error::Invalid(match e.kind() {
+                std::io::ErrorKind::AlreadyExists => {
+                    "it has a .git already, which Git cannot read".to_owned()
+                }
+                _ => format!("{}: {e}", git_dir.display()),
+            })
+        })?;
+        self.first_commit(dir).inspect_err(|_| {
+            // Not one that got a commit after all.
+            if !matches!(self.head(dir), Ok(Some(_))) {
+                let _ = std::fs::remove_dir_all(&git_dir);
+            }
+        })
+    }
+
+    /// The steps of [`Git::set_up`] once `dir` has its empty `.git`.
+    fn first_commit(&self, dir: &Path) -> Result<usize, Error> {
+        self.output(dir, &["init", "--quiet"])?;
+        let files = self.files_to_set_up(dir)?;
+        self.output(dir, &["add", "--", "."])?;
+        // The user's own name on it, if Git knows one. Never signed: that could
+        // wait for a passphrase.
+        let known = |key| self.output(dir, &["config", "--get", key]).is_ok();
+        let mut args = Vec::new();
+        if !(known("user.name") && known("user.email")) {
+            args.extend(["-c", "user.name=alike", "-c", "user.email=alike@localhost"]);
+        }
+        args.extend(["commit", "--quiet", "--no-gpg-sign", "--allow-empty", "-m"]);
+        args.push(SET_UP_MESSAGE);
+        self.output(dir, &args)?;
+        Ok(files)
+    }
+
+    /// How many files Git would keep of `dir`, a new repository; an error says
+    /// why it should not be one.
+    fn files_to_set_up(&self, dir: &Path) -> Result<usize, Error> {
+        let (text, truncated) =
+            self.output_limited(dir, &["ls-files", "--others", "--exclude-standard", "-z"])?;
+        let paths: Vec<&str> = text.split('\0').filter(|p| !p.is_empty()).collect();
+        // A repository in it is listed as a folder.
+        let inner: Vec<&str> = paths.iter().copied().filter(|p| p.ends_with('/')).collect();
+        if let [first, rest @ ..] = inner.as_slice() {
+            let others = match rest.len() {
+                0 => String::new(),
+                n => format!(" and {n} more"),
+            };
+            return Err(Error::Invalid(format!(
+                "it holds Git repositories of its own ({first}{others}): open one of those instead"
+            )));
+        }
+        let mut bytes = 0;
+        for path in &paths {
+            bytes += std::fs::symlink_metadata(dir.join(path)).map_or(0, |m| m.len());
+        }
+        if truncated || paths.len() > MAX_SET_UP_FILES || bytes > MAX_SET_UP_BYTES {
+            return Err(Error::Invalid(format!(
+                "it is too large: every agent gets a copy of it, and alike sets Git up for up to {MAX_SET_UP_FILES} files and {} MB. List what agents don't need in a .gitignore first",
+                MAX_SET_UP_BYTES / (1024 * 1024)
+            )));
+        }
+        Ok(paths.len())
     }
 
     /// Creates a worktree at `path` on a new branch `branch`, starting at `base`.
@@ -509,7 +599,7 @@ impl Git {
         let result = self.run(dir, args, MAX_OUTPUT_BYTES)?;
         if !result.success {
             return Err(Error::Failed {
-                command: args.first().copied().unwrap_or_default().to_owned(),
+                command: command_name(args),
                 message: result.stderr.trim().to_owned(),
             });
         }
@@ -523,7 +613,7 @@ impl Git {
         let differs = args.contains(&"--no-index") && result.code == Some(1);
         if !result.success && !differs && !result.truncated {
             return Err(Error::Failed {
-                command: args.first().copied().unwrap_or_default().to_owned(),
+                command: command_name(args),
                 message: result.stderr.trim().to_owned(),
             });
         }
@@ -531,7 +621,6 @@ impl Git {
     }
 
     fn run(&self, dir: &Path, args: &[&str], limit: usize) -> Result<Run, Error> {
-        let command_name = args.first().copied().unwrap_or_default().to_owned();
         let mut child = Command::new(&self.program)
             .args([
                 "-c",
@@ -569,7 +658,7 @@ impl Git {
                     }
                     let _ = child.wait();
                     return Err(Error::Timeout {
-                        command: command_name,
+                        command: command_name(args),
                     });
                 }
             }
@@ -584,6 +673,15 @@ impl Git {
             truncated,
         })
     }
+}
+
+/// The Git command in `args`, for messages: what follows any `-c <setting>`.
+fn command_name(args: &[&str]) -> String {
+    let settings = args.chunks(2).take_while(|pair| pair[0] == "-c").count();
+    args.get(settings * 2)
+        .copied()
+        .unwrap_or_default()
+        .to_owned()
 }
 
 struct Run {

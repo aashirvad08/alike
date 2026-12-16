@@ -93,6 +93,9 @@ pub enum Msg {
     Local(alike_providers::ollama::Detection),
     /// An agent called one of `alike`'s own tools (ADR 0026).
     Tool(crate::workers::Call),
+    /// Git was set up in this folder, with so many files, or could not be
+    /// (ADR 0030); then go on.
+    GitSetUp(PathBuf, Result<usize, String>, Option<Then>),
 }
 
 mod agent_panel;
@@ -142,6 +145,8 @@ pub enum Ask {
     Trust(PathBuf, Option<Then>),
     /// Stop trusting the folder: its approvals go, its agents stop.
     Untrust(PathBuf),
+    /// Set Git up in the folder, then go on.
+    SetUpGit(PathBuf, Option<Then>),
     /// Allow this launch in its folder (the agent, if the first `true`), these
     /// MCP servers, and `alike`'s own (if the second), then go on.
     Approve(Box<LaunchPlan>, bool, Vec<alike_mcp::Prepared>, bool, Then),
@@ -234,6 +239,8 @@ pub struct App {
     ending: Vec<AgentSessionId>,
     /// The context being composed (ADR 0027), between its boxes.
     composer: Option<composer::Composer>,
+    /// The folder Git is being set up in (ADR 0030).
+    setting_up: Option<PathBuf>,
     /// The workers each orchestrating agent started in this run (ADR 0026).
     crews: std::collections::HashMap<AgentSessionId, crate::workers::Crew>,
     spaces: Spaces,
@@ -288,6 +295,7 @@ impl App {
             catalog: Vec::new(),
             ending: Vec::new(),
             composer: None,
+            setting_up: None,
             crews: std::collections::HashMap::new(),
             spaces,
             sessions: Sessions::default(),
@@ -1517,6 +1525,7 @@ impl App {
             Ask::ClosePane(id) => self.close(id),
             Ask::Trust(root, then) => self.trust(&root, then),
             Ask::Untrust(root) => self.untrust(&root),
+            Ask::SetUpGit(root, then) => self.set_up_git(root, then),
             Ask::Approve(plan, agent, servers, workers, then) => {
                 self.approve(&plan, agent, &servers, workers, then);
             }
@@ -1632,6 +1641,7 @@ impl App {
                 }
             }
             Msg::Tool(call) => self.answer_tool(call),
+            Msg::GitSetUp(root, result, then) => self.git_set_up(&root, result, then),
             Msg::Local(detection) => {
                 self.services.set_local(detection);
                 self.say("Looked for local models.");

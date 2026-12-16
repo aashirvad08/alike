@@ -93,7 +93,7 @@ user's project (primary workspace)            app-controlled worktree root
 
 ## Non-Git workspaces
 
-No fake isolation, and Git is never initialized for the user:
+No fake isolation, and Git is never initialized unless the user asks for it:
 
 - The Agents view says the folder is not a Git repository and that agents are not
   isolated there.
@@ -101,6 +101,11 @@ No fake isolation, and Git is never initialized for the user:
   running a second while one runs is refused (`SharedBusy`), with that reason.
 - Such a session has no changes view (there is no separate workspace to compare);
   its effects are in the user's folder.
+- In `alike`, `g` in the Agents panel sets Git up in the folder, after a question:
+  `git init` and one commit of every file not ignored, with no remote (ADR 0030).
+  Launching an agent with `w` there asks for it, since workers need worktrees. It
+  is refused around the home folder, for a folder that holds repositories, and
+  over 20,000 files or 500 MB. One that fails leaves the folder as it was.
 
 ## Lifecycle
 

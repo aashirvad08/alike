@@ -21,15 +21,16 @@ fn script(path: &Path, text: &str) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-fn git(dir: &Path, args: &[&str]) {
-    let status = Command::new("git")
+fn git(dir: &Path, args: &[&str]) -> String {
+    let output = Command::new("git")
         .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
         .args(args)
         .current_dir(dir)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .status()
+        .output()
         .unwrap();
-    assert!(status.success(), "git {args:?}");
+    assert!(output.status.success(), "git {args:?}: {output:?}");
+    String::from_utf8(output.stdout).unwrap()
 }
 
 /// The test's own python3, by its absolute path, for the stand-in agent.
@@ -142,14 +143,21 @@ struct Trial {
 }
 
 fn trial(spawn: &str) -> Trial {
+    trial_with(spawn, true)
+}
+
+/// In a Git repository with a commit, or a plain folder.
+fn trial_with(spawn: &str, repository: bool) -> Trial {
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path().canonicalize().unwrap();
     let proj = home.join("proj");
     fs::create_dir(&proj).unwrap();
     fs::write(proj.join("README.md"), "hello\n").unwrap();
-    git(&proj, &["init", "-q"]);
-    git(&proj, &["add", "."]);
-    git(&proj, &["commit", "-qm", "first"]);
+    if repository {
+        git(&proj, &["init", "-q"]);
+        git(&proj, &["add", "."]);
+        git(&proj, &["commit", "-qm", "first"]);
+    }
 
     let bin = home.join("bin");
     fs::create_dir(&bin).unwrap();
@@ -427,4 +435,83 @@ fn w_twice_puts_the_workers_in_a_tab_of_their_own_listed_by_name() {
     assert!(second_row > first_row, "{screen}");
     assert!(!screen.contains("FAKE-CLAUDE-DONE"), "{screen}");
     quit(trial);
+}
+
+#[test]
+fn in_a_plain_folder_workers_start_once_git_is_set_up_there() {
+    let mut trial = trial_with("1", false);
+    let proj = trial.home.join("proj");
+    let alike = &mut trial.alike;
+
+    // The panel offers it, and so does w.
+    alike.keys(&format!("{CTRL_G}a"));
+    alike.wait_for("no Git here: g sets it up");
+    alike.keys("w");
+    let screen = alike.wait_until("what it needs", |s| s.contains("once Git is set up here"));
+    assert!(screen.contains("→ workers"), "{screen}");
+
+    // Enter asks to trust the folder, then to set Git up; n leaves it alone.
+    alike.keys("\r");
+    alike.wait_until("trust asked", |s| s.contains("y trust"));
+    alike.keys("y");
+    let screen = alike.wait_until("Git asked", |s| {
+        s.contains("Set Git up in “proj”?") && s.contains("y set up")
+    });
+    assert!(screen.contains("on this Mac only: nothing is"), "{screen}");
+    assert!(screen.contains("no GitHub and no account"), "{screen}");
+    alike.keys("n");
+    alike.wait_until("no question", |s| !s.contains("y set up"));
+    assert!(!proj.join(".git").exists());
+
+    // y sets it up, then goes on to the approval, and the workers start.
+    alike.keys("\r");
+    alike.wait_until("Git asked again", |s| s.contains("y set up"));
+    alike.keys("y");
+    let screen = alike.wait_until("the approval", |s| s.contains("y allow"));
+    assert!(screen.contains("worktree of its own"), "{screen}");
+    alike.keys("y");
+    let screen = alike.wait_for("FAKE-CLAUDE-DONE");
+    assert!(screen.contains("SPAWNED:1:claude-code"), "{screen}");
+    assert!(screen.contains("SPAWNED:2"), "{screen}");
+
+    // One commit, on this machine only, and the folder as it was.
+    assert_eq!(git(&proj, &["rev-list", "--count", "HEAD"]).trim(), "1");
+    assert_eq!(git(&proj, &["remote"]), "");
+    assert_eq!(git(&proj, &["status", "--porcelain"]), "");
+    assert_eq!(
+        fs::read_to_string(proj.join("README.md")).unwrap(),
+        "hello\n"
+    );
+    quit(trial);
+}
+
+#[test]
+fn g_sets_git_up_by_itself_and_never_around_the_home_folder() {
+    let mut trial = trial_with("", false);
+    let home = trial.home.clone();
+    let alike = &mut trial.alike;
+    alike.keys(&format!("{CTRL_G}a"));
+    alike.wait_for("no Git here: g sets it up");
+    alike.keys("g");
+    alike.wait_until("Git asked", |s| s.contains("y set up"));
+    alike.keys("y");
+    alike.wait_for("Git is set up in proj, on this Mac only (1 file).");
+    alike.wait_for("each session: a worktree");
+    assert!(home.join("proj/.git").is_dir());
+
+    // The home folder is refused before anything is asked.
+    alike.keys(&format!("{CTRL_G}h"));
+    alike.wait_for("/cd");
+    alike.keys(&format!("/cd {}\r", home.display()));
+    let name = home.file_name().unwrap().to_string_lossy().into_owned();
+    alike.wait_for_space(&name);
+    alike.keys(&format!("{CTRL_G}a"));
+    alike.wait_for("no Git here: g sets it up");
+    alike.keys("g");
+    let screen = alike.wait_for("your home folder is in it");
+    assert!(!screen.contains("y set up"), "{screen}");
+    assert!(!home.join(".git").exists());
+    // Nothing runs, so nothing is asked.
+    alike.keys(&format!("{CTRL_G}q"));
+    assert_eq!(alike.wait_for_exit().code, 0);
 }

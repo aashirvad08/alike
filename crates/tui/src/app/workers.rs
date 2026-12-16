@@ -421,8 +421,14 @@ impl App {
         if !self.spaces.is_trusted(root) {
             return Some("this folder is not trusted".to_owned());
         }
-        match self.agents.isolation_of(root) {
+        match self.isolation_of(root) {
             Isolated::Worktrees { .. } => {}
+            Isolated::NoRepository => {
+                return Some(
+                    "each worker needs a copy of this folder, made with Git on this Mac, and Git isn't set up here. The user can set it up: g in alike's Agents panel (ctrl-g a); then try again. Nothing is uploaded: it needs no GitHub and no account"
+                        .to_owned(),
+                );
+            }
             Isolated::Shared(reason) | Isolated::Refused(reason) => {
                 return Some(format!(
                     "each worker needs a Git worktree of its own, and {reason}"
