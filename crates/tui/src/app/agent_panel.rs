@@ -264,8 +264,11 @@ impl App {
             self.ask_trust(root, Some(then));
             return;
         }
-        // It could start none: each needs a copy of the folder.
-        if isolated == Isolated::NoRepository && draft.workers.is_some() {
+        // Workers each need a copy of the folder, and so does a second agent:
+        // only one at a time works in the folder itself.
+        if isolated == Isolated::NoRepository
+            && (draft.workers.is_some() || self.runs_in_folder(&root))
+        {
             self.ask_set_up_git(Some(then));
             return;
         }
@@ -336,10 +339,6 @@ impl App {
                 self.refresh_panel();
                 self.run_session(session, None);
             }
-            Err(error) if isolated == Isolated::NoRepository => self.complain(format!(
-                "Could not start {}: {error}. g sets Git up here, so that each gets a copy.",
-                plan.name
-            )),
             Err(error) => self.complain(format!("Could not start {}: {error}", plan.name)),
         }
     }
@@ -812,6 +811,15 @@ impl App {
         });
     }
 
+    /// Whether an agent works directly in `root`, without a worktree, now.
+    fn runs_in_folder(&self, root: &Path) -> bool {
+        self.agents
+            .runtime
+            .sessions_in(root)
+            .iter()
+            .any(|s| s.worktree.is_none() && s.state == SessionState::Running)
+    }
+
     /// g in a plain folder, or a launch that needs it: asks to set Git up
     /// there (ADR 0030).
     fn ask_set_up_git(&mut self, then: Option<Then>) {
@@ -822,28 +830,30 @@ impl App {
             self.say("Git is being set up: a moment.");
             return;
         }
+        let busy = self.runs_in_folder(&root);
         // What can't be done is not asked about.
         if let Err(reason) = self.agents.git_setup(&root, self.spaces.home()) {
-            self.complain(format!("Git can't be set up here: {reason}."));
+            let why = if busy && then.is_some() {
+                "One agent at a time can work in this folder, and one is running. "
+            } else {
+                ""
+            };
+            self.complain(format!("{why}Git can't be set up here: {reason}."));
             return;
         }
-        let mut lines = vec![
-            format!("Folder: {}", tilde(&root, self.spaces.home())),
+        let mut lines = vec![format!("Folder: {}", tilde(&root, self.spaces.home()))];
+        if busy {
+            lines.push(
+                "An agent is running in this folder. It goes on as it is, in your own files; another needs a copy of the folder, which Git makes."
+                    .to_owned(),
+            );
+        }
+        lines.extend([
             "Git keeps versions of a folder, on this Mac only: nothing is uploaded, and it needs no GitHub and no account.".to_owned(),
             "With it each agent works in a copy of its own, and can start others. Your files change only when you merge an agent's work.".to_owned(),
             "This adds a hidden .git folder, with a first version of every file here but those a .gitignore lists: agents' copies don't have them.".to_owned(),
             "If this folder goes on GitHub one day, that first version goes too: list private files in a .gitignore before you agree.".to_owned(),
-        ];
-        let here = self.agents.runtime.sessions_in(&root);
-        if here
-            .iter()
-            .any(|s| s.worktree.is_none() && s.state == SessionState::Running)
-        {
-            lines.push(
-                "The agent running here goes on working in your own files until it ends."
-                    .to_owned(),
-            );
-        }
+        ]);
         self.question = Some(Question {
             title: format!("Set Git up in “{}”?", self.current.name),
             lines,

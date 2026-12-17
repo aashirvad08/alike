@@ -43,7 +43,7 @@ and tag message, and empty it once the release is out. New features make the nex
 one 0.9.0, unless the user says otherwise.
 
 - Git set up from the Agents panel with **g**, or when launching an agent with
-  workers, in a folder that has none. Local only, no GitHub needed (ADR 0030).
+  workers or a second agent, in a folder that has none. Local only, no GitHub needed (ADR 0030).
 - The MIT license, and a simpler opening for the README.
 
 ## Releasing
