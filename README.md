@@ -1,4 +1,4 @@
-# alike
+# alike -- agents like to work 
 
 **Run AI coding agents side by side in your terminal, and check their work
 before you keep it.**
